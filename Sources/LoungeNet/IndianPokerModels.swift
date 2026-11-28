@@ -562,7 +562,7 @@ public struct IPJoinGate: Sendable, Equatable {
         return .none
     }
 
-    /// 조회가 실패했을 때: 횟수 안이면 1·2·4초 뒤 다시, 넘으면 포기(서버 규칙: 차례 11초 폴드, 연속 2판이면 자리에서 빠짐)
+    /// 조회가 실패했을 때: 횟수 안이면 1·2·4초 뒤 다시, 넘으면 포기(서버 규칙: 차례 20초면 폴드, 다음 판 앤티를 안 내면 자리에서 빠짐)
     public mutating func probeFailed() -> Step {
         guard unresolved else { return .none }
         guard probes < Self.maxProbes else {
