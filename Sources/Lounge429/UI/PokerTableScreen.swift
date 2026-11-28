@@ -545,7 +545,8 @@ struct PokerTableScreen: View {
     @ViewBuilder
     private func seatResult(_ seat: IPSeat, center c: CGPoint, cardY: CGFloat, now: Date) -> some View {
         if resultsShown(now), let net = seat.net, let s = state {
-            let won = s.winners.contains(seat.seat)
+            // 도장은 순수익 기준 (블랙잭과 같음): 팟을 받았어도 칩이 늘지 않았으면(사이드 팟만 받고 −) 금액만
+            let won = s.winners.contains(seat.seat) && net > 0
             let tie = s.awards.contains { !$0.refund && $0.seats.count > 1 && $0.seats.contains(seat.seat) }
             if won {
                 BurstStamp(rx: 20, ry: 12, fill: tie ? .creamDeep : .gold, edge: tie ? .dim : .goldDark,
@@ -968,7 +969,13 @@ struct PokerTableScreen: View {
         let won = s.awards.filter { !$0.refund }
         let mineWon = won.enumerated().filter { $0.element.seats.contains(me.seat) }
         if let first = mineWon.first {
-            if won.count > 1, mineWon.count == 1 { return "\(first.offset == 0 ? "메인" : "사이드") 팟을 받았어요" }
+            if won.count > 1, mineWon.count == 1 {
+                let pot = first.offset == 0 ? "메인" : "사이드"
+                let net = me.net ?? 0
+                if net == 0 { return "\(pot) 팟을 받았어요 · 본전" }
+                if net < 0 { return "\(pot) 팟 \((me.payout ?? 0).formatted(.number))칩을 받았어요" }
+                return "\(pot) 팟을 받았어요"
+            }
             if first.element.seats.count > 1 { return "\(card) · 동점, 나눠요" }
             return "\(card) · 제일 높았어요"
         }
