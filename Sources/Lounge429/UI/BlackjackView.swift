@@ -18,19 +18,13 @@ struct BlackjackView: View {
 
     // MARK: - 배치 (테이블 영역 312×344 안의 좌표)
 
-    static let tableSize = CGSize(width: 312, height: 344)
-    static let dealerRect = CGRect(x: 0, y: 0, width: 312, height: 104)
+    static let tableSize = CutTable.size
+    static let dealerRect = CutTable.dealerRect
     /// 화면 칸: 0 오른쪽 위, 1 오른쪽 아래, 2 왼쪽 아래(나), 3 왼쪽 위
-    static let slotRects = [
-        CGRect(x: 160, y: 112, width: 152, height: 112), CGRect(x: 160, y: 232, width: 152, height: 112),
-        CGRect(x: 0, y: 232, width: 152, height: 112), CGRect(x: 0, y: 112, width: 152, height: 112),
-    ]
+    static let slotRects = CutTable.slotRects
     /// 내 차례: 내 컷이 왼쪽 아래 모서리를 붙인 채 커진다
     static let zoomRect = CGRect(x: 0, y: 148, width: 211, height: 196)
-    private static let slotArt = [
-        BlackjackArt.Seat(phi: 68, ax: 37, ay: 47, w: 74, h: 54), BlackjackArt.Seat(phi: 76, ax: 37, ay: 35, w: 74, h: 54),
-        BlackjackArt.Seat(phi: 90, ax: 37, ay: 35, w: 74, h: 54), BlackjackArt.Seat(phi: 112, ax: 37, ay: 47, w: 74, h: 54),
-    ]
+    private static let slotArt = CutTable.slotArt
     private static let zoomArt = BlackjackArt.Seat(phi: 90, ax: 34, ay: 44, w: 69, h: 64)
     /// 카드 슈에서 카드가 나오는 자리 (테이블 좌표, 카드 왼쪽 위)
     private static let shoe = CGPoint(x: 269, y: 49)
@@ -218,19 +212,10 @@ struct BlackjackView: View {
         return CGRect(x: 0, y: a.maxY - h, width: w, height: h)
     }
 
-    /// 픽셀 테두리 컷. 안쪽은 잘라서 카드가 컷 밖으로 안 나간다
+    /// 픽셀 테두리 컷 (`cutPanel`)
     private func panel<C: View>(border: Color, glow: Color?, rect: CGRect, shadow: Bool = false,
                                 @ViewBuilder content: () -> C) -> some View {
-        content()
-            .frame(width: rect.width - 4, height: rect.height - 4, alignment: .topLeading)
-            .clipped()
-            .padding(2)
-            .pixelBox(fill: Theme.panel, border: border)
-            .background(alignment: .topLeading) {
-                if shadow { Rectangle().fill(Theme.outline).offset(x: 4, y: 4) }
-            }
-            .modifier(OptionalGlow(color: glow))
-            .offset(x: rect.minX, y: rect.minY)
+        content().cutPanel(border: border, glow: glow, rect: rect, shadow: shadow)
     }
 
     private func dealerBorder(_ now: Date) -> Color {
@@ -318,35 +303,8 @@ struct BlackjackView: View {
 
     // MARK: - 좌석 컷
 
-    private struct Geo {
-        let art: BlackjackArt.Seat
-        let scale: CGFloat
-        let frame: BlackjackArt.Frame
-
-        init(_ art: BlackjackArt.Seat, scale: CGFloat) {
-            self.art = art
-            self.scale = scale
-            frame = BlackjackArt.frame(art)
-        }
-
-        func point(n: Double, t: Double = 0) -> CGPoint {
-            CGPoint(x: frame.anchor.x + frame.n.dx * n + frame.t.dx * t, y: frame.anchor.y + frame.n.dy * n + frame.t.dy * t)
-        }
-
-        /// k번째 카드 왼쪽 위 (컷 안쪽 좌표, pt). 첫 두 장 가운데에서 레일을 따라 오른쪽으로
-        func card(_ k: Int) -> CGPoint {
-            let c = point(n: 17, t: (Double(k) - 0.5) * 8)
-            return CGPoint(x: (c.x - 6.5).rounded() * scale, y: (c.y - 8.5).rounded() * scale)
-        }
-
-        func center(n: Double) -> CGPoint {
-            let c = point(n: n)
-            return CGPoint(x: (c.x * scale).rounded(), y: (c.y * scale).rounded())
-        }
-    }
-
-    private func geo(slot: Int, zoomed: Bool) -> Geo {
-        zoomed ? Geo(Self.zoomArt, scale: 3) : Geo(Self.slotArt[slot], scale: 2)
+    private func geo(slot: Int, zoomed: Bool) -> CutGeo {
+        zoomed ? CutGeo(Self.zoomArt, scale: 3) : CutGeo(Self.slotArt[slot], scale: 2)
     }
 
     private func seatContent(_ seat: BJSeat?, slot: Int, zoomed: Bool, now: Date) -> some View {
@@ -369,7 +327,7 @@ struct BlackjackView: View {
     }
 
     @ViewBuilder
-    private func seatHand(_ seat: BJSeat, g: Geo, inner: CGSize, zoomed: Bool, now: Date) -> some View {
+    private func seatHand(_ seat: BJSeat, g: CutGeo, inner: CGSize, zoomed: Bool, now: Date) -> some View {
         let prefix = "s\(seat.seat)"
         let shown = seat.cards.enumerated().filter { i, _ in reduceMotion || table.arrival("\(prefix)-\(i)") <= now }
         let all = shown.count == seat.cards.count
@@ -432,21 +390,10 @@ struct BlackjackView: View {
         case .win: (20, 12, .gold, .goldDark, Theme.bg)
         case .push: (18, 10, .creamDeep, .dim, Theme.bg)
         }
-        let label = Text(s.rawValue).font(Fonts.bold()).foregroundStyle(text)
-        return ZStack {
-            GridView(grid: BlackjackArt.burst(rx: rx, ry: ry, fill: fill, edge: edge), scale: 2)
-            if s == .win || s == .blackjack { label.glow(Theme.gold) } else { label }
-        }
+        return BurstStamp(rx: rx, ry: ry, fill: fill, edge: edge, label: s.rawValue, text: text, glowing: s == .win || s == .blackjack)
     }
 
-    private func money(_ net: Int64) -> some View {
-        let text = net > 0 ? "+\(net.formatted(.number))" : net < 0 ? "-\((-net).formatted(.number))" : "±0"
-        let color = net > 0 ? Theme.green : net < 0 ? Theme.dim : Theme.muted
-        return Text(text).font(Fonts.mono()).foregroundStyle(color)
-            .padding(.horizontal, 3)
-            .background(Theme.outline)
-            .overlay(Rectangle().strokeBorder(Theme.line, lineWidth: 2))
-    }
+    private func money(_ net: Int64) -> some View { MoneyLabel(net: net) }
 
     private func badge(_ value: Int, soft: Bool, gold: Bool, big: Bool) -> some View {
         let text = soft && value < 21 ? "\(value - 10)/\(value)" : "\(value)"
@@ -459,11 +406,7 @@ struct BlackjackView: View {
     }
 
     private func tag(_ text: String, color: Color, border: Color = Theme.line, fill: Color = Theme.bg) -> some View {
-        Text(text).font(Fonts.body()).foregroundStyle(color)
-            .padding(.horizontal, 4).padding(.vertical, 1)
-            .background(fill)
-            .overlay(Rectangle().strokeBorder(border, lineWidth: 2))
-            .fixedSize()
+        PixelTag(text: text, color: color, border: border, fill: fill)
     }
 
     @ViewBuilder
@@ -518,18 +461,7 @@ struct BlackjackView: View {
         }
     }
 
-    private func bubble(_ text: String, quiet: Bool) -> some View {
-        let fill = quiet ? Theme.creamDeep : Theme.cream
-        return Text(text).font(Fonts.bold()).foregroundStyle(Theme.outline)
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(fill)
-            .overlay(Rectangle().strokeBorder(Theme.outline, lineWidth: 2))
-            .overlay(alignment: .bottomLeading) {
-                GridView(grid: BlackjackArt.tail(fill: quiet ? .creamDeep : .cream), scale: 2)
-                    .offset(x: 10, y: 6)
-            }
-            .fixedSize()
-    }
+    private func bubble(_ text: String, quiet: Bool) -> some View { SpeechBubble(text: text, quiet: quiet) }
 
     // MARK: - 날아가는 카드 (컷 사이 틈에선 안 보인다)
 
@@ -565,14 +497,7 @@ struct BlackjackView: View {
             }
         }
         .frame(width: Self.tableSize.width, height: Self.tableSize.height, alignment: .topLeading)
-        .mask(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                ForEach(Array(([Self.dealerRect] + Self.slotRects + (zoomed ? [Self.zoomRect] : [])).enumerated()), id: \.offset) { _, rect in
-                    Rectangle().frame(width: rect.width - 4, height: rect.height - 4).offset(x: rect.minX + 2, y: rect.minY + 2)
-                }
-            }
-            .frame(width: Self.tableSize.width, height: Self.tableSize.height, alignment: .topLeading)
-        }
+        .cutMask(rects: [Self.dealerRect] + Self.slotRects + (zoomed ? [Self.zoomRect] : []))
         .allowsHitTesting(false)
     }
 
@@ -586,7 +511,7 @@ struct BlackjackView: View {
 
     private func betPopup(_ now: Date) -> some View {
         let canGolden = golden > 0
-        return VStack(spacing: 8) {
+        return PopupBubble { VStack(spacing: 8) {
             HStack {
                 Text("얼마 걸까요?").font(Fonts.bold()).foregroundStyle(Theme.gold)
                 Spacer()
@@ -648,15 +573,7 @@ struct BlackjackView: View {
                     .disabled(table.busy)
                 }
             }
-        }
-        .padding(10)
-        .frame(width: 244)
-        .pixelBox(fill: Theme.panel, border: Theme.gold)
-        .background(alignment: .topLeading) { Rectangle().fill(Theme.outline).offset(x: 4, y: 4) }
-        .glow(Theme.gold)
-        .overlay(alignment: .bottomLeading) {
-            GridView(grid: BlackjackArt.tail(fill: .panel, edge: .gold), scale: 3).offset(x: 26, y: 10)
-        }
+        } }
         .offset(x: 34, y: 150)
     }
 
@@ -826,13 +743,5 @@ struct BlackjackView: View {
             let start = table.settledAt("d", total: r.dealerCards.count).addingTimeInterval(0.4)
             WinBurst(tier: tier, amount: payout, start: start, origin: UnitPoint(x: 0.27, y: 0.6))
         }
-    }
-}
-
-private struct OptionalGlow: ViewModifier {
-    let color: Color?
-
-    func body(content: Content) -> some View {
-        if let color { content.glow(color) } else { content }
     }
 }
