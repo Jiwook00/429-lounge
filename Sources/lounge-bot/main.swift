@@ -158,12 +158,13 @@ func playBlackjack(me: Player) async throws -> Never {
     }
 }
 
-/// 인디언 포커: 앉을 테이블을 찾고, 판마다 상대 카드만 보고 친다. 자리에서 빠지면(잔액·잠수) 로비로 돌아간다
+/// 인디언 포커: 앉을 테이블을 찾고, 판마다 상대 카드만 보고 친다. 자리에서 빠지면(잔액·앤티를 안 냄) 로비로 돌아간다
 func playPoker(me: Player) async throws -> Never {
     let bots = Int(arg("--bots", default: "2")) ?? 2
     var table: Int64?
     var reported: Int64?
     var acted: String?
+    var anted: Int64?
     while true {
         guard let t = table else {
             do {
@@ -191,6 +192,18 @@ func playPoker(me: Player) async throws -> Never {
             try await Task.sleep(for: .seconds(3))
             continue
         }
+        // 판마다 앤티를 직접 낸다 (10초 안에 안 내면 일어난다, ADR-0024)
+        if let h = s.hand, s.needsMyAnte(at: s.now), anted != h.id {
+            anted = h.id
+            try await Task.sleep(for: .seconds(Double.random(in: 0.5...2.5)))
+            do {
+                let after = try await client.ipAnte(table: t, hand: h.id)
+                if let why = after.rejected { log("⚠️ 앤티 거절: \(why)") } else { log("🪙 앤티 \(IndianPoker.ante)") }
+            } catch {
+                log("⚠️ 앤티: \(error.localizedDescription)")
+            }
+            continue
+        }
         if let h = s.hand, h.phase == .done, reported != h.id, let mine = s.mySeat {
             reported = h.id
             let cards = s.seats.map { "\($0.name)\($0.bot ? "🤖" : "") \($0.card.map(String.init) ?? "?")\($0.folded ? "✕" : "")" }
@@ -199,7 +212,7 @@ func playPoker(me: Player) async throws -> Never {
         if let h = s.hand, let o = s.myOptions(at: s.now), acted != "\(h.id):\(h.turnNo)" {
             acted = "\(h.id):\(h.turnNo)"
             if Double.random(in: 0..<1) < 0.05 {
-                log("💤 생각에 잠김 (11초 시간 초과)")
+                log("💤 생각에 잠김 (20초 시간 초과)")
                 continue
             }
             try await Task.sleep(for: .seconds(Double.random(in: 1...3)))
