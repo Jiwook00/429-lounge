@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-28
 ---
 
@@ -45,7 +45,9 @@ ADR-0023의 인디언 포커는 결과 5초가 지나면 앤티가 자동으로 
 - **시간**: 사람 차례 11 → 20초, 딜 2 → 4초(자리 수와 무관하게 고정, 앱이 자리 수에 맞춰 연출 간격을 나눈다), 결과 5 → 6초, 봇 고민 1~5 → 2~5초(말풍선을 읽을 틈)
 - **API**: `ip_ante(table, hand)` 추가. 거절은 `ip_action`처럼 최신 상태 + `rejected`(`not_ante_phase` · `stale_hand` · `already_anted` · `insufficient_chips`). `ip_state`의 `hand`에 `ante_deadline`, `dealt_at`(앤티가 끝나고 카드를 나눈 시각 = 딜 연출 시작, 첫 차례는 + 4초), `suit`(판마다 서버가 고르는 문양 `h`·`d`·`s`·`c`, 카드 숫자는 1~10 그대로. 화면용일 뿐 승패와 무관)를 더한다. 앤티 단계의 `seats`엔 앤티를 낸 사람과 봇만 있고 카드는 없다. 안 낸 회원은 `members`에만 있다(앱은 `me.hand_seat`가 없으면 앤티 팝업) 앤티 단계에선 카드가 아직 없다
 - **이번 주 큰손**: 그대로(`지급 − 낸 칩`, 앤티 포함). 앤티를 안 낸 판은 행이 없어 0
-- **`client_policy.min_version`**을 이번 버전으로 올린다. 옛 앱은 `ip_ante`를 부르지 않아 판마다 일어나게 된다
+- **`client_policy.min_version`**을 이번 버전으로 올린다. 옛 앱은 `ip_ante`를 부르지 않아 판마다 일어나게 된다 (`0.17.0`)
+- **구현에서 정한 것** (`supabase/migrations/20261129120000_indian_poker_ante_phase.sql`): 앤티 낸 사람 없이 마감되면 봇 앤티만 있던 판 행을 지우고 닫는다(판을 만들지 않은 것으로, `ip_state`의 `hand`는 지난 판이나 null). 마감에 사람이 비운 자리는 그 판 봇이 채운다(자리 수 = 정원). 앤티를 내고 앤티 단계에 일어나면 카드가 없으니 앤티를 돌려주고 그 자리는 다시 봇, 남은 사람이 모두 냈으면 바로 딜. 앤티 단계가 열릴 때 10칩이 없으면 지금처럼 `broke`로 바로 빠진다(앤티 단계 중 잔액이 줄면 `insufficient_chips`, 마감에 `no_ante`). 테이블에 앉지 않은 사람의 `ip_ante`는 `not_member`
+- **검증**: `supabase/tests/indian_poker.sql` 167개 통과 — 모두 내면 바로 딜, 마감 → `no_ante`, 아무도 안 내면 닫힘(로비 따라잡기 포함), 앤티 단계 입장이 그 판 봇을 대신함, `ip_ante` 거절 코드 전부, 20초·4초·6초·봇 2~5초, 문양, `away` 없음(3판 연속 시간 초과에도 앉아 있음), 봇 판단끼리 600판 안팎 시뮬레이션(5% 앤티 안 냄)에서 판마다 지급 합 = 판돈, 사람 칩 변화 = −봇 순수익 = `game_results` 합. `supabase/tests/indian_poker_race.py`(동시 이탈, 잠금 뒤 늦은 행동, 중복 tick, 동시 앤티는 딜 한 번, 앤티 마감과 동시 입장·늦은 앤티) 통과. PostgREST로 실제 클라이언트처럼 RPC를 불러 JSON 키와 거절 코드를 확인
 
 ### 결과
 
