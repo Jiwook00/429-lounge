@@ -5,7 +5,7 @@ import SwiftUI
 /// 문자 격자 대신 칸마다 색 번호를 담아 계산으로 만든다 (펠트 곡선, 버스트처럼 모양을 수식으로 그리는 것들).
 enum Ink: UInt8, Sendable {
     case clear, bg, panel, line, felt, feltLine, gold, goldBg, goldLight, goldDark
-    case neon, neonDeep, cream, creamDeep, muted, dim, green, outline
+    case neon, neonDeep, cream, creamDeep, muted, dim, green, outline, cyan, cyanBg
 
     var color: Color {
         switch self {
@@ -27,6 +27,8 @@ enum Ink: UInt8, Sendable {
         case .dim: Theme.dim
         case .green: Theme.green
         case .outline: Theme.outline
+        case .cyan: Theme.cyan
+        case .cyanBg: Theme.cyanBg
         }
     }
 }
@@ -58,6 +60,14 @@ struct PixelGrid: Sendable {
     func mirrored() -> PixelGrid {
         var g = PixelGrid(width: width, height: height)
         for y in 0..<height { for x in 0..<width { g[width - 1 - x, y] = self[x, y] } }
+        return g
+    }
+
+    /// 가로를 절반으로 눌러 카드 뒤집는 중간 프레임을 만든다 (가운데 정렬)
+    func squeezed() -> PixelGrid {
+        let half = (width + 1) / 2, off = (width - half) / 2
+        var g = PixelGrid(width: width, height: height)
+        for y in 0..<height { for i in 0..<half { g[off + i, y] = self[min(width - 1, i * 2), y] } }
         return g
     }
 
@@ -119,41 +129,120 @@ enum BlackjackArt {
 
     private static var cardCache: [Int: PixelGrid] = [:]
 
-    /// code < 0 = 뒷면
-    static func card(_ code: Int) -> PixelGrid {
-        if let g = cardCache[code] { return g }
+    /// 종이 + 검은 테두리 + 모서리 깎기 (앞면·뒷면 공통)
+    private static func cardBase() -> PixelGrid {
         let w = cardSize.w, h = cardSize.h
         var g = PixelGrid(width: w, height: h, fill: .cream)
         for y in 0..<h { for x in 0..<w where x == 0 || y == 0 || x == w - 1 || y == h - 1 { g[x, y] = .outline } }
         for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] { g[x, y] = .clear }
         for (x, y) in [(1, 1), (w - 2, 1), (1, h - 2), (w - 2, h - 2)] { g[x, y] = .outline }
+        return g
+    }
+
+    private static func cardBack() -> PixelGrid {
+        let w = cardSize.w, h = cardSize.h
+        var g = cardBase()
+        for y in 2..<(h - 2) { for x in 2..<(w - 2) { g[x, y] = ((x + y) % 4 == 0 || (x - y + 40) % 4 == 0) ? .gold : .neon } }
+        return g
+    }
+
+    private static func cardFace(label: String, suit: Int, red: Bool) -> PixelGrid {
+        var g = cardBase()
+        let ink: Ink = red ? .neon : .outline
+        func put(_ glyph: [String], _ ox: Int, _ oy: Int) {
+            for (j, row) in glyph.enumerated() { for (i, ch) in row.enumerated() where ch == "X" { g[ox + i, oy + j] = ink } }
+        }
+        if label == "10" { put(ranks["1"]!, 2, 2); put(ranks["0"]!, 5, 2) } else { put(ranks[label]!, 2, 2) }
+        put(suits[suit], 3, 9)
+        return g
+    }
+
+    /// code < 0 = 뒷면
+    static func card(_ code: Int) -> PixelGrid {
+        if let g = cardCache[code] { return g }
+        let g: PixelGrid
         if code < 0 {
-            for y in 2..<(h - 2) { for x in 2..<(w - 2) { g[x, y] = ((x + y) % 4 == 0 || (x - y + 40) % 4 == 0) ? .gold : .neon } }
+            g = cardBack()
         } else {
             let c = BJCard(code)
-            let ink: Ink = c.red ? .neon : .outline
-            func put(_ glyph: [String], _ ox: Int, _ oy: Int) {
-                for (j, row) in glyph.enumerated() { for (i, ch) in row.enumerated() where ch == "X" { g[ox + i, oy + j] = ink } }
-            }
-            if c.label == "10" { put(ranks["1"]!, 2, 2); put(ranks["0"]!, 5, 2) } else { put(ranks[c.label]!, 2, 2) }
-            put(suits[c.suit], 3, 9)
+            g = cardFace(label: c.label, suit: c.suit, red: c.red)
         }
         cardCache[code] = g
         return g
     }
 
+    // MARK: - 인디언 포커 카드 (숫자 1~10, 한 판에 문양 하나)
+
+    /// `suits` 격자 번호: 스페이드 · 하트 · 다이아 · 클럽
+    private static func suitIndex(_ suit: IPHand.Suit) -> Int {
+        switch suit {
+        case .s: 0
+        case .h: 1
+        case .d: 2
+        case .c: 3
+        }
+    }
+
+    private static var pokerCache: [String: PixelGrid] = [:]
+
+    /// 인디언 포커 앞면: 블랙잭 카드와 같은 격자에 숫자만 1~10 (A·J·Q·K 없음)
+    static func pokerCard(_ rank: Int, suit: IPHand.Suit) -> PixelGrid {
+        let key = "\(rank)\(suit.rawValue)"
+        if let g = pokerCache[key] { return g }
+        let g = cardFace(label: "\(min(10, max(1, rank)))", suit: suitIndex(suit), red: suit == .h || suit == .d)
+        pokerCache[key] = g
+        return g
+    }
+
+    private static let cardBackHalf = card(-1).squeezed()
+    private static let cardEdge: PixelGrid = {
+        var g = PixelGrid(width: cardSize.w, height: cardSize.h)
+        for y in 0..<cardSize.h { g[cardSize.w / 2, y] = .gold }
+        return g
+    }()
+
+    /// 뒤집는 중 프레임 (프레임당 1/12초): 0 뒷면 → 1 뒷면 절반 → 2 골드 세로선 → 3 앞면 절반 → 4 앞면
+    static func pokerFlip(_ rank: Int, suit: IPHand.Suit, stage: Int) -> PixelGrid {
+        switch stage {
+        case ...0: return card(-1)
+        case 1: return cardBackHalf
+        case 2: return cardEdge
+        case 3:
+            let key = "half\(rank)\(suit.rawValue)"
+            if let g = pokerCache[key] { return g }
+            let g = pokerCard(rank, suit: suit).squeezed()
+            pokerCache[key] = g
+            return g
+        default: return pokerCard(rank, suit: suit)
+        }
+    }
+
     // MARK: - 칩 더미 · 금화
 
-    static func chips(stacks: Int) -> PixelGrid {
+    /// 칩 더미 여러 개: counts[i]가 i번째 더미 높이 (블랙잭 3개씩, 포커 판돈 탑 5개씩)
+    static func chipStacks(_ counts: [Int], side: Bool = false) -> PixelGrid {
         let one = [".LLLL.", "LGGGGL", "DGGGGD", ".DDDD."]
-        let map: [Character: Ink] = ["L": .goldLight, "G": .gold, "D": .goldDark]
-        var g = PixelGrid(width: stacks * 7 - 1, height: 8)
-        for s in 0..<stacks {
-            for c in stride(from: 2, through: 0, by: -1) {
-                g.stamp(PixelGrid(rows: one, map: map), x: s * 7, y: c * 2)
-            }
+        // 사이드 팟 탑은 시안 칩
+        let map: [Character: Ink] = side ? ["L": .cream, "G": .cyan, "D": .cyanBg] : ["L": .goldLight, "G": .gold, "D": .goldDark]
+        let h = (counts.max() ?? 0) * 2 + 2
+        var g = PixelGrid(width: counts.count * 7 - 1, height: h)
+        for (s, count) in counts.enumerated() {
+            for k in 0..<count { g.stamp(PixelGrid(rows: one, map: map), x: s * 7, y: h - 4 - k * 2) }
         }
         return g
+    }
+
+    static func chips(stacks: Int) -> PixelGrid {
+        chipStacks(Array(repeating: 3, count: stacks))
+    }
+
+    /// 칩 n개를 한 더미 `per`개씩 쌓아 옆으로 늘린다 (n이 0 이하면 nil)
+    static func chipTower(_ n: Int, per: Int, side: Bool = false) -> PixelGrid? {
+        guard n > 0 else { return nil }
+        var counts: [Int] = []
+        var left = n
+        while left > 0 { counts.append(min(per, left)); left -= per }
+        return chipStacks(counts, side: side)
     }
 
     // MARK: - 스탬프 (BUST, BLACKJACK …)
@@ -186,23 +275,51 @@ enum BlackjackArt {
         }
     }
 
-    private static var dealerCache: [Bool: PixelGrid] = [:]
+    /// 포커 딜러: 같은 몸에 소품만 바꾼다. 소매 위 골드 밴드(5~6행), 나비넥타이, 덱 한 묶음, 칩 트레이 없음
+    private static var pokerDealerRows: [String] {
+        (0..<17).map { r in
+            let arm = r < 12 ? (r == 5 || r == 6 ? "...kgggk." : "...kvvvk.")
+                : r == 12 ? "...kwwwk." : r < 16 ? (r == 13 ? "..kccccck" : ".kcccccck") : "..kkkkkk."
+            let w = r < 4 ? 3 : r < 8 ? 2 : 1
+            let strip = String((0..<w).map { i in (i == w - 1 && r % 4 == 1 && r > 3) ? "g" : "w" })
+            let torso = "k" + String(repeating: "v", count: 14 - w)
+            let left = arm + torso + strip
+            return left + String(left.reversed())
+        }
+    }
 
-    static func dealer(focus: Bool) -> PixelGrid {
-        if let g = dealerCache[focus] { return g }
+    private struct DealerKey: Hashable { let focus: Bool; let poker: Bool }
+    private static var dealerCache: [DealerKey: PixelGrid] = [:]
+
+    static func dealer(focus: Bool, poker: Bool = false) -> PixelGrid {
+        let key = DealerKey(focus: focus, poker: poker)
+        if let g = dealerCache[key] { return g }
         var g = PixelGrid(width: 154, height: 50)
         for y in 0..<17 { for x in 0..<154 { g[x, y] = .bg } }
         for x in 0..<154 { g[x, 17] = .outline; g[x, 22] = .gold }
         for y in 18..<22 { for x in 0..<154 { g[x, y] = .goldBg } }
-        let rack: [Ink] = [.gold, .neon, .cream, .green, .gold, .neon]
-        for c in 0..<14 { for y in 18..<22 { g[49 + c * 4, y] = rack[c % rack.count]; g[50 + c * 4, y] = rack[c % rack.count] } }
+        if !poker {
+            let rack: [Ink] = [.gold, .neon, .cream, .green, .gold, .neon]
+            for c in 0..<14 { for y in 18..<22 { g[49 + c * 4, y] = rack[c % rack.count]; g[50 + c * 4, y] = rack[c % rack.count] } }
+        }
         for y in 23..<50 { for x in 0..<154 { g[x, y] = .felt } }
         let map: [Character: Ink] = ["k": .outline, "w": .cream, "v": .line, "g": .gold, "c": .cream]
-        g.stamp(PixelGrid(rows: dealerRows, map: map), x: 53, y: 0)
-        // 카드 슈
-        for y in 25..<41 { for x in 132..<149 { g[x, y] = (y == 25 || y == 40 || x == 132 || x == 148) ? .outline : (y < 29 ? .neon : .line) } }
+        g.stamp(PixelGrid(rows: poker ? pokerDealerRows : dealerRows, map: map), x: 53, y: 0)
+        if poker {
+            for x in 6..<148 { g[x, 46] = .feltLine }
+            let bow = PixelGrid(rows: ["kk.....kk", "krrk.krrk", "krrrgrrrk", "krrk.krrk", "kk.....kk"],
+                                map: ["k": .outline, "r": .neon, "g": .gold])
+            g.stamp(bow, x: 72, y: 0)
+            // 덱: 뒷면 카드 묶음 (두 장 두께)
+            let back = card(-1)
+            for layer in [2, 1] { for y in 0..<17 { for x in 0..<13 where back[x, y] != .clear { g[134 + x + layer, 26 + y + layer] = .outline } } }
+            g.stamp(back, x: 134, y: 26)
+        } else {
+            // 카드 슈
+            for y in 25..<41 { for x in 132..<149 { g[x, y] = (y == 25 || y == 40 || x == 132 || x == 148) ? .outline : (y < 29 ? .neon : .line) } }
+        }
         if focus { focusLines(&g) }
-        dealerCache[focus] = g
+        dealerCache[key] = g
         return g
     }
 

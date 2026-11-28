@@ -10,7 +10,7 @@ import Testing
     }
 
     static let betting = #"""
-{"me": {"seat": 1, "member": true, "hand_seat": 1, "left_reason": null}, "now": "2026-11-28T07:34:17.187583+00:00", "hand": {"id": 3487, "pot": 30, "phase": "betting", "hand_no": 6, "next_at": null, "min_raise": 10, "turn_seat": 3, "turn_no": 1, "first_seat": 3, "settled_at": null, "started_at": "2026-11-28T07:34:06.319176+00:00", "current_bet": 0, "turn_deadline": "2026-11-28T07:34:12.552421+00:00", "turn_started_at": "2026-11-28T07:34:08.319176+00:00"}, "seats": [{"bet": 0, "bot": false, "net": null, "put": 10, "card": null, "name": "철수", "seat": 1, "chips": 950, "all_in": false, "folded": false, "payout": null, "player_id": "6ac36505-77aa-42b1-a857-3b1a6b6a0c0f", "last_action": null, "last_amount": null}, {"bet": 0, "bot": false, "net": null, "put": 10, "card": 5, "name": "영희", "seat": 2, "chips": 1010, "all_in": false, "folded": false, "payout": null, "player_id": "24f77178-3895-48a4-a5f7-117e3e8b5d0c", "last_action": null, "last_amount": null}, {"bet": 0, "bot": true, "net": null, "put": 10, "card": 8, "name": "캐시봇", "seat": 3, "chips": null, "all_in": false, "folded": false, "payout": null, "player_id": null, "last_action": null, "last_amount": null}], "table": {"id": 206, "status": "open", "capacity": 3, "closed_at": null}, "members": [{"name": "철수", "seat": 1, "player_id": "6ac36505-77aa-42b1-a857-3b1a6b6a0c0f"}, {"name": "영희", "seat": 2, "player_id": "24f77178-3895-48a4-a5f7-117e3e8b5d0c"}]}
+{"me": {"seat": 1, "member": true, "hand_seat": 1, "left_reason": null}, "now": "2026-11-28T07:34:17.187583+00:00", "hand": {"id": 3487, "pot": 30, "phase": "betting", "hand_no": 6, "next_at": null, "min_raise": 10, "turn_seat": 3, "turn_no": 1, "first_seat": 3, "settled_at": null, "started_at": "2026-11-28T07:34:06.319176+00:00", "ante_deadline": "2026-11-28T07:34:16.319176+00:00", "dealt_at": "2026-11-28T07:34:04.319176+00:00", "suit": "s", "current_bet": 0, "turn_deadline": "2026-11-28T07:34:12.552421+00:00", "turn_started_at": "2026-11-28T07:34:08.319176+00:00"}, "seats": [{"bet": 0, "bot": false, "net": null, "put": 10, "card": null, "name": "철수", "seat": 1, "chips": 950, "all_in": false, "folded": false, "payout": null, "player_id": "6ac36505-77aa-42b1-a857-3b1a6b6a0c0f", "last_action": null, "last_amount": null}, {"bet": 0, "bot": false, "net": null, "put": 10, "card": 5, "name": "영희", "seat": 2, "chips": 1010, "all_in": false, "folded": false, "payout": null, "player_id": "24f77178-3895-48a4-a5f7-117e3e8b5d0c", "last_action": null, "last_amount": null}, {"bet": 0, "bot": true, "net": null, "put": 10, "card": 8, "name": "캐시봇", "seat": 3, "chips": null, "all_in": false, "folded": false, "payout": null, "player_id": null, "last_action": null, "last_amount": null}], "table": {"id": 206, "status": "open", "capacity": 3, "closed_at": null}, "members": [{"name": "철수", "seat": 1, "player_id": "6ac36505-77aa-42b1-a857-3b1a6b6a0c0f"}, {"name": "영희", "seat": 2, "player_id": "24f77178-3895-48a4-a5f7-117e3e8b5d0c"}]}
 """#
 
     static let lobby = #"""
@@ -28,6 +28,19 @@ import Testing
         #expect(!s.isMyTurn(at: s.now) && s.myOptions(at: s.now) == nil && s.rejected == nil)
         #expect(s.hand?.turnNo == 1)
         #expect(s.members.map(\.name) == ["철수", "영희"])
+    }
+
+    /// 앤티 단계 (ADR-0024): 카드 없음, seats엔 앤티 낸 사람과 봇만. 안 낸 회원은 members에만 → 팝업
+    @Test func antePhase() throws {
+        var json = Self.betting.replacingOccurrences(of: "\"phase\": \"betting\"", with: "\"phase\": \"ante\"")
+        json = json.replacingOccurrences(of: "\"hand_seat\": 1", with: "\"hand_seat\": null")
+        json = json.replacingOccurrences(of: "\"dealt_at\": \"2026-11-28T07:34:04.319176+00:00\"", with: "\"dealt_at\": null")
+        let s = try Self.decode(IPState.self, json)
+        #expect(s.hand?.phase == .ante && s.hand?.suit == .s && s.hand?.dealtAt == nil)
+        #expect(s.needsMyAnte(at: Self.date("2026-11-28T07:34:10Z")))
+        #expect(!s.needsMyAnte(at: Self.date("2026-11-28T07:34:17Z"))) // 마감 07:34:16.3 뒤
+        #expect(s.membersWithoutAnte.isEmpty) // 픽스처엔 두 회원 다 seats에 있음
+        #expect(try Self.decode(IPMe.self, #"{"member": false, "seat": null, "hand_seat": null, "left_reason": "no_ante"}"#).leftReason == .noAnte)
     }
 
     @Test func lobbyCountsHumansOnly() throws {

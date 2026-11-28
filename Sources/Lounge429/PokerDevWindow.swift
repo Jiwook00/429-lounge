@@ -71,6 +71,7 @@ enum PokerDevWindow {
         var acted = "", last = "", finished: Set<Int64> = []
         while table.seated, finished.count < hands {
             try? await Task.sleep(for: .milliseconds(250))
+            if table.needsAnte(at: .now), !table.busy { await table.ante() }
             guard let s = table.state, let h = s.hand else { continue }
             if let o = table.options(at: .now), acted != "\(h.id):\(h.turnNo)", !table.busy {
                 acted = "\(h.id):\(h.turnNo)"
