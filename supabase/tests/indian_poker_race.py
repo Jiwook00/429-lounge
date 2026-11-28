@@ -1,6 +1,6 @@
-"""인디언 포커 동시성 확인 (ADR-0023). 로컬 DB 전용, 만든 계정·테이블은 끝에 지운다.
+"""인디언 포커 동시성 확인 (ADR-0023, 개편 ADR-0024). 로컬 DB 전용, 만든 계정·테이블은 끝에 지운다.
   python3 supabase/tests/indian_poker_race.py
-각 연결이 따로 커밋되는 경합(동시 이탈, 잠금 뒤에 줄 선 늦은 행동, 중복 tick·재시도, 마지막 사람 away와 입장)을 본다.
+각 연결이 따로 커밋되는 경합(동시 이탈, 잠금 뒤에 줄 선 늦은 행동, 중복 tick·재시도, 동시 앤티, 앤티 마감과 입장)을 본다.
 """
 import concurrent.futures
 import os
@@ -57,13 +57,18 @@ try:
         f" on conflict (id) do update set named = true, chips = 1000;")
     total = lambda: int(sql(f"select sum(chips) from players where id in ({ids});"))
 
+    def ante_all(t, us):
+        hid = hand(t)[0]
+        for u in us:
+            sql(rpc(u, f"ip_ante({t}, {hid})->>'rejected'"))
+
     # 1) 사람 셋: 동시 이탈 → 남은 한 명에게 한 번만
     t = int(sql(rpc(a, "ip_create(2)->'table'->>'id'")))
     tables.append(t)
     for u in (b, c):
         sql(rpc(u, f"ip_join({t})->'me'"))
-    sql(f"select ip_apply(id, 1::smallint, 'fold', null, clock_timestamp()) from ip_hands where table_id = {t};"
-        f"select ip_start_hand({t}, clock_timestamp());")
+    ante_all(t, (a, b, c))
+    chk("셋 다 앤티 → 딜", hand(t)[2] == "betting", hand(t)[2])
     run([rpc(a, f"ip_leave({t})->'hand'->>'phase'"), rpc(c, f"ip_leave({t})->'hand'->>'phase'")])
     put, paid = pots(t).split("|")
     chk("동시 이탈: 판돈 = 지급, 한 번만", put == paid and hand(t)[2] == "done", f"{put}/{paid}")
@@ -71,7 +76,8 @@ try:
     # 2) 잠금 뒤에 줄 선 행동: 마감 전에 도착해도 잠금을 잡은 시각(clock_timestamp)이 마감 뒤면 받지 않는다
     sql(f"select ip_start_hand({t}, clock_timestamp());")
     sql(rpc(a, f"ip_join({t})->'me'"))
-    sql(f"update ip_hands set turn_seat = 2, turn_started_at = clock_timestamp() - interval '9s', turn_deadline = clock_timestamp() + interval '2s'"
+    ante_all(t, (a, b))
+    sql(f"update ip_hands set turn_seat = 2, turn_started_at = clock_timestamp() - interval '18s', turn_deadline = clock_timestamp() + interval '2s'"
         f" where id = (select max(id) from ip_hands where table_id = {t});")
     h, n, _, _ = hand(t)
     with concurrent.futures.ThreadPoolExecutor() as ex:
@@ -91,29 +97,39 @@ try:
     r = sql(rpc(b, f"ip_action({t}, {h}, {n}, 'bet', 20)->>'rejected'"))
     chk("중복 tick·재시도 뒤 칩 그대로", total() == before and r in ("stale_turn", "not_your_turn"), r)
 
-    # 4) 마지막 사람의 두 번째 연속 시간 초과 + 동시 입장·tick: 입장은 거절, 테이블 닫힘, 다음 판 없음
+    # 4) 동시 앤티: 같은 사람이 두 번 → 한 번만 빠짐 / 두 사람이 마지막 앤티를 동시에 → 딜은 한 번.
+    #    중복 요청은 도착 순서에 따라 already_anted(딜 전) 또는 not_ante_phase(딜 뒤)
+    t = int(sql(rpc(c, "ip_create(2)->'table'->>'id'")))
+    tables.append(t)
+    sql(rpc(e, f"ip_join({t})->'me'"))
+    hid = hand(t)[0]
+    before = total()
+    res = run([rpc(c, f"ip_ante({t}, {hid})->>'rejected'"), rpc(c, f"ip_ante({t}, {hid})->>'rejected'"),
+               rpc(e, f"ip_ante({t}, {hid})->>'rejected'"), rpc(e, f"ip_ante({t}, {hid})->>'rejected'")])
+    cards = sql(f"select count(*) || '|' || count(distinct card) from ip_cards where hand_id = {hid};")
+    seats = sql(f"select count(*) from ip_hand_seats where hand_id = {hid};")
+    dealt = sql(f"select phase || '|' || (dealt_at is not null) from ip_hands where id = {hid};")
+    chk("동시 앤티: 한 사람 한 번씩만, 딜 한 번", total() == before - 20 and res.count("") == 2
+        and all(x in ("", "already_anted", "not_ante_phase") for x in res)
+        and cards == "3|3" and seats == "3" and dealt == "betting|true", f"{res} {cards} {seats} {dealt}")
+
+    # 5) 마지막 사람 앤티 마감 + 동시 입장·늦은 앤티·tick: 입장 거절, 테이블 닫힘, 칩 그대로, 다음 판 없음
     t = int(sql(rpc(d, "ip_create(1)->'table'->>'id'")))
     tables.append(t)
-    for _ in range(2):
-        sql(f"select ip_advance({t}, turn_deadline) from ip_hands where table_id = {t} and phase = 'betting' order by hand_no desc limit 1;")
-        sql(f"select ip_advance({t}, turn_deadline) from ip_hands where table_id = {t} and phase = 'betting' order by hand_no desc limit 1;")
-        if hand(t)[2] == "done" and sql(f"select status from ip_tables where id = {t};") == "open":
-            sql(f"select ip_advance({t}, next_at) from ip_hands where table_id = {t} order by hand_no desc limit 1;")
-            if hand(t)[3] == "2":
-                # 2판: 마감을 지금 직전으로 → 다음 호출들이 경합하며 만료를 정산
-                sql(f"update ip_hands set turn_seat = 1, turn_deadline = clock_timestamp() + interval '0.3s'"
-                    f" where id = (select max(id) from ip_hands where table_id = {t});")
-                break
+    hid = hand(t)[0]
+    sql(f"update ip_hands set ante_deadline = clock_timestamp() + interval '0.3s' where id = {hid};")
+    before = total()
     time.sleep(0.4)
-    res = run([rpc(e, f"ip_join({t})->'me'->>'member'"), rpc(d, f"ip_tick({t})->'table'->>'status'"),
-               rpc(e, f"ip_join({t})->'me'->>'member'")], False)
+    res = run([rpc(a, f"ip_join({t})->'me'->>'member'"), rpc(d, f"ip_ante({t}, {hid})->>'rejected'"),
+               rpc(d, f"ip_tick({t})->'table'->>'status'"), rpc(a, f"ip_join({t})->'me'->>'member'")], False)
     status = sql(f"select status from ip_tables where id = {t};")
-    hn = hand(t)[3]
     members = sql(f"select count(*) from ip_members where table_id = {t} and left_at is null;")
-    joins_ok = [x for x in (res[0], res[2]) if not x.startswith("ERR")]
-    chk("마지막 사람 away → 닫힘, 동시 입장 거절", status == "closed" and members == "0" and not joins_ok, f"{res} {status}")
+    reason = sql(f"select left_reason from ip_members where table_id = {t} and player_id = '{d}';")
+    joins_ok = [x for x in (res[0], res[3]) if not x.startswith("ERR")]
+    chk("앤티 마감 → 닫힘, 동시 입장 거절, 늦은 앤티 stale_hand", status == "closed" and members == "0" and not joins_ok
+        and res[1] == "stale_hand" and reason == "no_ante" and total() == before, f"{res} {status} {reason}")
     sql(f"select ip_advance({t}, clock_timestamp() + interval '1 minute');")
-    chk("닫힌 테이블에 3판 없음", hand(t)[3] == hn == "2", hn)
+    chk("닫힌 테이블에 판 없음", sql(f"select count(*) from ip_hands where table_id = {t};") == "0")
 finally:
     for t in tables:
         sql(f"delete from ip_tables where id = {t};", False)
