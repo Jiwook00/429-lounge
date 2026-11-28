@@ -1,17 +1,19 @@
 import Foundation
 
-// MARK: - 인디언 포커 (ADR-0023)
+// MARK: - 인디언 포커 (ADR-0023, 개편 ADR-0024)
 
 /// 인디언 포커 규칙 상수. 판단과 검사는 서버가 하고, 앱은 버튼을 켜고 끄는 데만 쓴다
 public enum IndianPoker {
-    /// 매 판 자동으로 내는 칩 = 첫 베팅 최소
+    /// 판마다 직접 내는 칩 = 첫 베팅 최소
     public static let ante: Int64 = 10
-    /// 판 시작 뒤 카드를 나눠 주는 연출. 첫 차례는 이 뒤에 시작한다
-    public static let dealSeconds: TimeInterval = 2
+    /// 앤티 단계 최대 길이. 앉은 사람이 모두 내면 더 일찍 끝나고, 마감에 안 낸 사람은 자리에서 일어난다
+    public static let anteSeconds: TimeInterval = 10
+    /// 앤티가 끝나고(`dealtAt`) 카드 비행 → 상대 카드 뒤집기 → 보기까지. 첫 차례는 이 뒤에 시작한다
+    public static let dealSeconds: TimeInterval = 4
     /// 사람 차례 시간 (서버 기준)
-    public static let turnSeconds: TimeInterval = 11
-    /// 결과를 보여 주는 시간. 끝나면 다음 판
-    public static let revealSeconds: TimeInterval = 5
+    public static let turnSeconds: TimeInterval = 20
+    /// 결과를 보여 주는 시간. 끝나면 다음 판 앤티 단계
+    public static let revealSeconds: TimeInterval = 6
     /// 테이블을 만들 때 고르는 봇 수 (서버 ip_create의 p_bots)
     public static let botRange = 1...3
     /// 테이블을 만들 때 고르는 최대 인원 (나 + 봇). 서버엔 봇 수 = 최대 인원 − 1로 보낸다
@@ -70,8 +72,23 @@ public struct IPState: Decodable, Sendable, Equatable {
     /// 행동이 거절됐으면 화면에 띄울 에러
     public var rejectedError: LoungeError? { rejected.map(LoungeError.server) }
 
-    /// 이번 판의 내 자리. 판 도중에 들어왔으면 다음 판까지 nil
+    /// 이번 판의 내 자리. 앤티를 아직 안 냈거나 판 도중에 들어왔으면 nil
     public var mySeat: IPSeat? { me.handSeat.flatMap { s in seats.first { $0.seat == s } } }
+
+    /// `date`에 앤티 팝업을 띄울지: 앤티 단계이고, 앉아 있고, 아직 안 냈고, 마감 전.
+    /// 앤티 단계의 `seats`엔 앤티를 낸 사람과 봇만 있다 (안 낸 사람은 `members`에만)
+    public func needsMyAnte(at date: Date) -> Bool {
+        guard let hand, hand.phase == .ante, me.member, me.handSeat == nil else { return false }
+        if let deadline = hand.anteDeadline, date >= deadline { return false }
+        return true
+    }
+
+    /// 앤티 단계에 아직 안 낸 사람 (앉아 있지만 이번 판 자리가 없는 회원)
+    public var membersWithoutAnte: [IPMember] {
+        guard hand?.phase == .ante else { return [] }
+        let anted = Set(seats.compactMap(\.playerId))
+        return members.filter { !anted.contains($0.playerId) }
+    }
     /// 지금 차례인 자리
     public var turn: IPSeat? { hand?.turnSeat.flatMap { s in seats.first { $0.seat == s } } }
     /// `date`(서버 시각으로 보정한 지금)에 내 차례인지. 딜 연출 2초 동안(차례 시작 전)과 마감 뒤엔 false → 버튼 비활성
@@ -140,7 +157,9 @@ public struct IPMe: Decodable, Sendable, Equatable {
     public enum LeftReason: String, Decodable, Sendable {
         /// 일어나기를 눌렀다
         case leave
-        /// 연속 2판 시간 초과로 자동 폴드돼서 그 판 끝에 빠졌다
+        /// 앤티 마감까지 앤티를 안 냈다 (ADR-0024)
+        case noAnte = "no_ante"
+        /// (ADR-0023, 지난 규칙) 연속 2판 시간 초과로 빠졌다. 개편 뒤엔 새로 생기지 않지만 지난 기록엔 남는다
         case away
         /// 다음 판 앤티(10칩)가 없어서 빠졌다
         case broke
@@ -186,7 +205,11 @@ public struct IPMember: Decodable, Sendable, Equatable {
 }
 
 public struct IPHand: Decodable, Sendable, Equatable {
-    public enum Phase: String, Decodable, Sendable { case betting, done }
+    /// ante: 앤티 받는 중(카드 없음) → betting: 딜(`dealtAt` + 4초) 뒤 차례 → done: 결과 6초
+    public enum Phase: String, Decodable, Sendable { case ante, betting, done }
+
+    /// 이번 판 문양. 한 판은 한 문양의 1~10 한 벌. 화면용일 뿐 승패와 무관
+    public enum Suit: String, Decodable, Sendable { case h, d, s, c }
 
     public let id: Int64
     public let handNo: Int
@@ -198,7 +221,7 @@ public struct IPHand: Decodable, Sendable, Equatable {
     /// 차례 번호 (차례가 바뀔 때마다 +1). ip_action에 그대로 보낸다
     public let turnNo: Int
     public let turnStartedAt: Date?
-    /// 사람은 시작 + 11초(지나면 자동 폴드), 봇은 1~5초 뒤 행동
+    /// 사람은 시작 + 20초(지나면 자동 폴드), 봇은 2~5초 뒤 행동
     public let turnDeadline: Date?
     /// 이번 판 가장 높은 베팅 (앤티 제외). 0이면 아직 아무도 안 걸었다
     public let currentBet: Int64
@@ -206,21 +229,29 @@ public struct IPHand: Decodable, Sendable, Equatable {
     public let minRaise: Int64
     /// 판돈 (앤티 포함)
     public let pot: Int64
+    /// 판 행이 생긴 시각 = 앤티 단계 시작
     public let startedAt: Date
+    /// 앤티 마감 (startedAt + 10초). 모두 내면 그 전에 딜로 넘어간다
+    public let anteDeadline: Date?
+    /// 앤티가 끝나고 카드를 나눈 시각 = 딜 연출 시작. 첫 차례는 + 4초. 앤티 단계엔 nil
+    public let dealtAt: Date?
+    public let suit: Suit
     public let settledAt: Date?
-    /// 결과 5초가 끝나는 시각 = 다음 판 시작
+    /// 결과 6초가 끝나는 시각 = 다음 판 앤티 단계 시작
     public let nextAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case id, phase, pot
         case handNo = "hand_no", firstSeat = "first_seat", turnSeat = "turn_seat", turnNo = "turn_no", turnStartedAt = "turn_started_at"
         case turnDeadline = "turn_deadline", currentBet = "current_bet", minRaise = "min_raise"
-        case startedAt = "started_at", settledAt = "settled_at", nextAt = "next_at"
+        case startedAt = "started_at", anteDeadline = "ante_deadline", dealtAt = "dealt_at", suit
+        case settledAt = "settled_at", nextAt = "next_at"
     }
 
     public init(id: Int64, handNo: Int, phase: Phase, firstSeat: Int, turnSeat: Int? = nil, turnNo: Int = 0, turnStartedAt: Date? = nil,
                 turnDeadline: Date? = nil, currentBet: Int64 = 0, minRaise: Int64 = IndianPoker.ante, pot: Int64 = 0,
-                startedAt: Date, settledAt: Date? = nil, nextAt: Date? = nil) {
+                startedAt: Date, anteDeadline: Date? = nil, dealtAt: Date? = nil, suit: Suit = .h,
+                settledAt: Date? = nil, nextAt: Date? = nil) {
         self.id = id
         self.handNo = handNo
         self.phase = phase
@@ -233,6 +264,9 @@ public struct IPHand: Decodable, Sendable, Equatable {
         self.minRaise = minRaise
         self.pot = pot
         self.startedAt = startedAt
+        self.anteDeadline = anteDeadline
+        self.dealtAt = dealtAt
+        self.suit = suit
         self.settledAt = settledAt
         self.nextAt = nextAt
     }
@@ -241,7 +275,7 @@ public struct IPHand: Decodable, Sendable, Equatable {
 public struct IPSeat: Decodable, Sendable, Equatable, Identifiable {
     public enum Action: String, Codable, Sendable {
         case check, bet, call, raise, fold
-        /// 11초 시간 초과 = 자동 폴드
+        /// 20초 시간 초과 = 자동 폴드
         case timeout
         /// 판 도중에 일어남 = 폴드
         case leave

@@ -235,11 +235,19 @@ public final class LoungeClient: Sendable {
         } catch { throw LoungeError.wrap(error) }
     }
 
-    /// 마감이 지난 일(시간 초과 폴드, 봇 행동, 다음 판)을 처리하고 테이블 전부를 받는다.
-    /// 연속 2판 시간 초과로 폴드되면 그 판이 끝날 때 자리에서 빠진다(`me.leftReason == .away`)
+    /// 마감이 지난 일(앤티 마감, 시간 초과 폴드, 봇 행동, 다음 판)을 처리하고 테이블 전부를 받는다.
+    /// 앤티 마감까지 앤티를 안 내면 자리에서 빠진다(`me.leftReason == .noAnte`)
     public func ipTick(table: Int64) async throws -> IPState {
         do {
             return try await supabase.rpc("ip_tick", params: ["p_table": table]).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 이번 판 앤티 10칩 (ADR-0024). hand는 보고 있는 앤티 단계 판의 `hand.id`.
+    /// 안 되면 던지지 않고 `rejected`(`not_ante_phase` · `stale_hand` · `already_anted` · `insufficient_chips`)가 붙은 최신 상태
+    public func ipAnte(table: Int64, hand: Int64) async throws -> IPState {
+        do {
+            return try await supabase.rpc("ip_ante", params: ["p_table": table, "p_hand": hand]).execute().value
         } catch { throw LoungeError.wrap(error) }
     }
 

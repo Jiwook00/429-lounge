@@ -43,7 +43,7 @@ ADR-0023의 인디언 포커는 결과 5초가 지나면 앤티가 자동으로 
 - **새 테이블**: `ip_create` 직후 첫 판이 앤티 단계로 열린다. 만든 사람도 앤티를 직접 낸다(판마다 같은 흐름)
 - **닫힘**: 앤티 마감에 앤티를 낸 사람이 없으면(모두 일어남) 판을 만들지 않고 테이블을 닫는다. 판 도중 규칙은 ADR-0023 그대로
 - **시간**: 사람 차례 11 → 20초, 딜 2 → 4초(자리 수와 무관하게 고정, 앱이 자리 수에 맞춰 연출 간격을 나눈다), 결과 5 → 6초, 봇 고민 1~5 → 2~5초(말풍선을 읽을 틈)
-- **API**: `ip_ante(table, hand)` 추가. 거절은 `ip_action`처럼 최신 상태 + `rejected`(`not_ante_phase` · `stale_hand` · `already_anted` · `insufficient_chips`). `ip_state`의 `hand`에 `ante_deadline`과 `suit`(판마다 서버가 고르는 문양 `h`·`d`·`s`·`c`, 카드 숫자는 1~10 그대로. 화면용일 뿐 승패와 무관), 자리에 `anted`를 더한다. 앤티 단계에선 카드가 아직 없다
+- **API**: `ip_ante(table, hand)` 추가. 거절은 `ip_action`처럼 최신 상태 + `rejected`(`not_ante_phase` · `stale_hand` · `already_anted` · `insufficient_chips`). `ip_state`의 `hand`에 `ante_deadline`, `dealt_at`(앤티가 끝나고 카드를 나눈 시각 = 딜 연출 시작, 첫 차례는 + 4초), `suit`(판마다 서버가 고르는 문양 `h`·`d`·`s`·`c`, 카드 숫자는 1~10 그대로. 화면용일 뿐 승패와 무관)를 더한다. 앤티 단계의 `seats`엔 앤티를 낸 사람과 봇만 있고 카드는 없다. 안 낸 회원은 `members`에만 있다(앱은 `me.hand_seat`가 없으면 앤티 팝업) 앤티 단계에선 카드가 아직 없다
 - **이번 주 큰손**: 그대로(`지급 − 낸 칩`, 앤티 포함). 앤티를 안 낸 판은 행이 없어 0
 - **`client_policy.min_version`**을 이번 버전으로 올린다. 옛 앱은 `ip_ante`를 부르지 않아 판마다 일어나게 된다
 
