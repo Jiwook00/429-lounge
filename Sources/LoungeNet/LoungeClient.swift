@@ -153,6 +153,11 @@ public final class LoungeClient: Sendable {
         try await supabase.rpc("weekly_board", params: ["p_top": top]).execute().value
     }
 
+    public func weeklyRecord(game: String) async throws -> WeeklyGameRecord? {
+        let rows: [WeeklyGameRecord] = try await supabase.rpc("weekly_game_record", params: ["p_game": game]).execute().value
+        return rows.first
+    }
+
     /// 지난주 내 순위. 지난주에 안 했으면 nil (ADR-0012)
     public func lastWeekRank() async throws -> Int? {
         let rows: [LastWeekRank] = try await supabase.rpc("last_week_rank").execute().value

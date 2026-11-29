@@ -34,6 +34,7 @@ struct BlackjackView: View {
             let now = context.date
             VStack(spacing: 10) {
                 topBar(now)
+                WeeklyRecordStrip(game: "blackjack", holding: table.mySeat != nil && !table.idle(at: now) && !betting(now))
                 tableArea(now)
                 bottomArea(now).frame(height: 76, alignment: .top)
                 walletBar

@@ -27,6 +27,7 @@ struct RouletteView: View {
             let phase = table.phase(at: now)
             VStack(spacing: 10) {
                 topBar(phase)
+                WeeklyRecordStrip(game: "roulette", holding: !table.myBets.isEmpty && soundPhase(phase) > 0)
                 felt(phase, now: now)
                 crowd(phase).frame(height: 52, alignment: .top)
                 bottomArea(phase).frame(height: 76, alignment: .top)

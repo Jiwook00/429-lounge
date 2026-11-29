@@ -22,7 +22,12 @@ struct IndianPokerView: View {
                     VStack(spacing: 10) {
                         topBar
                         if !table.seated {
-                            if table.creating { createScreen } else { lobby }
+                            if table.creating {
+                                createScreen
+                            } else {
+                                WeeklyRecordStrip(game: "indian_poker")
+                                lobby
+                            }
                         } else {
                             leavingScreen
                         }

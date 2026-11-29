@@ -42,6 +42,7 @@ struct RootView: View {
                 }
             }
         }
+        .environment(\.weeklyRecordClient, store.net)
         .background(WindowVisibility { visible in
             store.viewing = visible
             if visible, case .slot(let machine) = screen {
