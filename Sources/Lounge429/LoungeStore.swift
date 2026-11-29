@@ -68,6 +68,12 @@ final class LoungeStore {
     /// 이번 주 큰손 (ADR-0012). 라운지 카드를 뒤집을 때 읽는다. 아직 못 읽었으면 nil
     private(set) var board: [BoardRow]?
     private var boardAt: Date?
+    private(set) var tokenBoard: [TokenBoardRow]?
+    private(set) var tokenBoardFailed = false
+    private(set) var tokenBoardVisible: Bool?
+    private(set) var savingTokenBoardVisibility = false
+    private(set) var tokenBoardVisibilityError: String?
+    private var tokenBoardVisibilityRevision = 0
     /// 지난주 내 순위. 기록이 없으면 nil (ADR-0012)
     private(set) var lastWeekRank: Int?
     private var lastWeekAt: Date?
@@ -440,6 +446,53 @@ final class LoungeStore {
         if let rows = try? await net.weeklyBoard() {
             board = rows
             boardAt = now
+        }
+    }
+
+    func loadTokenBoard() async {
+        guard me != nil else { return }
+        tokenBoard = nil
+        tokenBoardFailed = false
+        await loadTokenBoardVisibility()
+        guard !Task.isCancelled else { return }
+        do {
+            let rows = try await net.weeklyTokenBoard()
+            try Task.checkCancellation()
+            tokenBoard = rows
+        } catch {
+            if !Task.isCancelled { tokenBoardFailed = true }
+        }
+    }
+
+    func loadTokenBoardVisibility() async {
+        guard me != nil, !savingTokenBoardVisibility else { return }
+        let revision = tokenBoardVisibilityRevision
+        tokenBoardVisibilityError = nil
+        do {
+            let visible = try await net.tokenBoardVisibility()
+            guard !Task.isCancelled, revision == tokenBoardVisibilityRevision else { return }
+            tokenBoardVisible = visible
+        } catch {
+            if !Task.isCancelled, revision == tokenBoardVisibilityRevision {
+                tokenBoardVisibilityError = "공개 설정을 읽지 못했어요"
+            }
+        }
+    }
+
+    func toggleTokenBoardVisibility() async {
+        guard let visible = tokenBoardVisible, !savingTokenBoardVisibility else { return }
+        tokenBoardVisibilityRevision += 1
+        savingTokenBoardVisibility = true
+        tokenBoardVisibilityError = nil
+        tokenBoard = nil
+        defer { savingTokenBoardVisibility = false }
+        do {
+            tokenBoardVisible = try await net.setTokenBoardVisibility(!visible)
+        } catch {
+            tokenBoardVisible = try? await net.tokenBoardVisibility()
+            if tokenBoardVisible != !visible {
+                tokenBoardVisibilityError = "공개 설정을 확인하지 못했어요"
+            }
         }
     }
 

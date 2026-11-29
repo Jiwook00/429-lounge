@@ -25,12 +25,7 @@ struct WeeklyRecordStrip: View {
         VStack(spacing: 2) {
             HStack(spacing: 4) {
                 Text("이번 주 최고 기록").font(Fonts.bold())
-                Text("?").font(Fonts.small())
-                    .frame(width: 20, height: 20)
-                    .pixelBox(fill: Theme.panel, border: Theme.line)
-                    .contentShape(Rectangle())
-                    .onHover { hovered = $0 }
-                    .accessibilityLabel(explanation)
+                RecordHelpBadge(explanation: explanation, hovered: $hovered)
                 Spacer()
                 if let row {
                     Text(bet(row)).font(Fonts.small()).foregroundStyle(Theme.muted)
@@ -54,11 +49,7 @@ struct WeeklyRecordStrip: View {
         .pixelBox(fill: Theme.panel, border: Theme.line)
         .overlay(alignment: .topLeading) {
             if hovered || previewHelp {
-                Text(explanation).font(Fonts.body()).foregroundStyle(Theme.cream)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(8).pixelBox(fill: Theme.bg, border: Theme.gold)
-                    .offset(y: 26)
-                    .allowsHitTesting(false)
+                RecordHelpText(explanation: explanation).offset(y: 26)
             }
         }
         .zIndex(1)
@@ -83,5 +74,31 @@ struct WeeklyRecordStrip: View {
         if row.golden == 0 { return "\(row.stake.formatted())칩 베팅" }
         let gold = "황금 칩 ×\(row.golden)"
         return row.stake == 0 ? gold : "\(row.stake.formatted())칩 + \(gold)"
+    }
+}
+
+/// 라운지와 게임 화면에서 쓰는 호버 도움말
+struct RecordHelpBadge: View {
+    let explanation: String
+    @Binding var hovered: Bool
+
+    var body: some View {
+        Text("?").font(Fonts.small())
+            .frame(width: 20, height: 20)
+            .pixelBox(fill: Theme.panel, border: Theme.line)
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
+            .accessibilityLabel(explanation)
+    }
+}
+
+struct RecordHelpText: View {
+    let explanation: String
+
+    var body: some View {
+        Text(explanation).font(Fonts.body()).foregroundStyle(Theme.cream)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8).pixelBox(fill: Theme.bg, border: Theme.gold)
+            .allowsHitTesting(false)
     }
 }

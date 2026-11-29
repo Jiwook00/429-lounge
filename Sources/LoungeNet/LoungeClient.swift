@@ -158,6 +158,18 @@ public final class LoungeClient: Sendable {
         return rows.first
     }
 
+    public func weeklyTokenBoard() async throws -> [TokenBoardRow] {
+        try await supabase.rpc("weekly_token_board").execute().value
+    }
+
+    public func tokenBoardVisibility() async throws -> Bool {
+        try await supabase.rpc("token_board_visibility").execute().value
+    }
+
+    public func setTokenBoardVisibility(_ visible: Bool) async throws -> Bool {
+        try await supabase.rpc("token_board_visibility", params: ["p_visible": visible]).execute().value
+    }
+
     /// 지난주 내 순위. 지난주에 안 했으면 nil (ADR-0012)
     public func lastWeekRank() async throws -> Int? {
         let rows: [LastWeekRank] = try await supabase.rpc("last_week_rank").execute().value
