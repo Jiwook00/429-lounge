@@ -15,10 +15,14 @@ enum AppInfo {
     static var feedbackURL: URL {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let body = """
-        **어떤 일이 있었나요?**
+        **어떤 의견인가요?**
 
+        - [ ] 🐛 이상하게 동작해요
+        - [ ] 💡 이런 게 있으면 좋겠어요
+        - [ ] 🎰 게임·칩 규칙이 궁금하거나 아쉬워요
+        - [ ] 💬 그냥 한마디
 
-        **기대한 것 / 바라는 것**
+        **자세히 들려주세요**
 
 
         ---
@@ -26,6 +30,8 @@ enum AppInfo {
         """
         var c = URLComponents(string: "https://github.com/Jiwook00/429-lounge/issues/new")!
         c.queryItems = [
+            // 템플릿이 `feedback` 라벨을 붙인다 (URL의 labels는 저장소 쓰기 권한이 있어야 먹힌다)
+            URLQueryItem(name: "template", value: "feedback.md"),
             URLQueryItem(name: "labels", value: "feedback"),
             URLQueryItem(name: "body", value: body),
         ]
