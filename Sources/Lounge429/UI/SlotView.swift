@@ -19,14 +19,15 @@ struct SlotView: View {
         let busy = machine.isSpinning(at: now) || fxActive(at: now)
         TimelineView(.animation(minimumInterval: busy ? 1.0 / 30 : 0.1)) { context in
             let t = context.date
+            let balance = machine.pendingChips ?? chips
             VStack(spacing: 10) {
                 topBar
                 machineView(t)
                 resultLine(t)
                 paytable
-                StakePicker(stake: $machine.stake, useGolden: $machine.useGolden,
-                            chips: chips, golden: golden, disabled: machine.isSpinning(at: t))
-                spinButton(t)
+                SlotStakePicker(machine: machine, chips: balance, golden: golden,
+                                disabled: machine.isSpinning(at: t))
+                spinButton(t, balance: balance)
                 bottomBar
             }
             .onChange(of: machine.startedAt) { _, start in
@@ -255,27 +256,40 @@ struct SlotView: View {
         .pixelBox()
     }
 
-    private func spinButton(_ t: Date) -> some View {
+    private func spinButton(_ t: Date, balance: Int) -> some View {
         let spinning = machine.isSpinning(at: t)
         let golden = machine.useGolden && self.golden > 0
-        let affordable = golden || Int64(machine.pendingChips ?? chips) >= machine.stake
-        let enabled = !spinning && affordable
+        let lowBalance = !spinning && !golden && Int64(balance) < machine.stake
+        let editing = machine.stakeDraft != nil
+        let enabled = !spinning && !lowBalance && !editing
         return Button {
-            Task { await machine.spin() }
+            Task { await machine.spin(golden: golden) }
         } label: {
-            HStack(spacing: 8) {
-                Text("SPIN").font(Fonts.bold(2))
-                Text(golden ? "황금 칩" : "\(machine.stake.formatted(.number))칩").font(Fonts.small())
+            VStack(spacing: 2) {
+                Text(golden ? "황금 칩으로 돌리기" : "\(machine.stake.formatted())칩 걸고 돌리기")
+                    .font(Fonts.bold())
+                if golden {
+                    Text("100칩 스핀").font(Fonts.small())
+                } else if lowBalance {
+                    Text("칩 부족 · 잔액 \(balance.formatted())칩")
+                        .font(Fonts.small()).foregroundStyle(Theme.neon)
+                }
             }
-            .foregroundStyle(Theme.cream)
+            .foregroundStyle(enabled ? Theme.cream : Theme.muted)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .pixelBox(fill: Theme.neon, border: Theme.neonDeep)
+            .pixelBox(fill: enabled ? Theme.neon : Theme.panel, border: enabled ? Theme.neonDeep : Theme.line)
             .glow(enabled ? Theme.neon : .clear)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SpinButtonStyle())
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-        .keyboardShortcut(.space, modifiers: [])
+        .keyboardShortcut(editing ? nil : KeyboardShortcut(.space, modifiers: []))
+    }
+}
+
+/// 잠겨도 베팅 금액과 잔액 안내의 대비는 유지한다.
+private struct SpinButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
 
