@@ -14,6 +14,14 @@ struct LoungeView: View {
     var crowd: LoungeCrowd = .empty
     /// 이번 주 큰손 (라운지 카드 뒷면, ADR-0012)
     var board: [BoardRow]?
+    var tokenBoard: [TokenBoardRow]?
+    var tokenBoardFailed = false
+    var tokenBoardVisible: Bool?
+    var tokenBoardSaving = false
+    var tokenBoardVisibilityError: String?
+    var onTokenBoard: () async -> Void = {}
+    var onReadTokenBoardVisibility: () async -> Void = {}
+    var onToggleTokenBoardVisibility: () -> Void = {}
     /// 지난주 내 순위 (칩 화면). 기록이 없으면 nil
     var lastWeekRank: Int?
     var dailyChipsAvailableAt: Date?
@@ -27,6 +35,7 @@ struct LoungeView: View {
     /// 스냅샷용: 라운지 카드 면과 뒤집는 중간 프레임
     var cardFace: LoungeCard.Face = .front
     var cardFrame = 0
+    var cardTab: BoardCard.Tab = .games
     /// 직접 정한 닉네임. 아직 안 정했으면 nil → 게임 대신 닉네임 카드
     var name: String?
     var onRename: (String) async -> String? = { _ in nil }
@@ -124,6 +133,25 @@ struct LoungeView: View {
                         Spacer()
                         Button("이름 바꾸기") { settingsOpen = false; renaming = true }
                     }
+                    VStack(alignment: .leading, spacing: 6) {
+                        settingRow("토큰 순위에 내 사용량 공개", enabled: tokenBoardVisible,
+                                   action: onToggleTokenBoardVisibility)
+                            .disabled(tokenBoardVisible == nil || tokenBoardSaving)
+                        Text("켜면 닉네임과 이번 주에 이미 집계된 사용량이 다른 회원에게 보여요.")
+                            .font(Fonts.small())
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let tokenBoardVisibilityError {
+                            HStack {
+                                Text(tokenBoardVisibilityError)
+                                Spacer()
+                                Button("다시 읽기") { Task { await onReadTokenBoardVisibility() } }
+                            }
+                            .font(Fonts.small())
+                            .foregroundStyle(Theme.muted)
+                        }
+                    }
+                    .task { await onReadTokenBoardVisibility() }
                 }
             }
             .font(Fonts.body()).buttonStyle(.plain)
@@ -154,19 +182,20 @@ struct LoungeView: View {
             }
     }
 
-    private func settingRow(_ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func settingRow(_ label: String, enabled: Bool?, action: @escaping () -> Void) -> some View {
+        let value = enabled.map { $0 ? "켬" : "끔" } ?? "…"
+        return Button(action: action) {
             HStack {
                 Text(label)
                 Spacer()
-                Text(enabled ? "켬" : "끔")
+                Text(value)
                     .frame(width: 42, height: 24)
-                    .pixelBox(fill: Theme.panel, border: enabled ? Theme.green : Theme.line)
+                    .pixelBox(fill: Theme.panel, border: enabled == true ? Theme.green : Theme.line)
             }
             .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
-        .accessibilityValue(enabled ? "켬" : "끔")
+        .accessibilityValue(value)
     }
 
     private var lobby: some View {
@@ -205,8 +234,13 @@ struct LoungeView: View {
                                  onClose: { dismissWhatsNew(digest) })
                 } else {
                     if online {
-                        LoungeCard(crowd: crowd, now: context.date, board: board, visible: visible,
-                                   face: cardFace, frame: cardFrame, onBoard: onBoard)
+                        LoungeCard(crowd: crowd, now: context.date, board: board,
+                                   tokenBoard: tokenBoard, tokenBoardFailed: tokenBoardFailed,
+                                   tokenBoardVisible: tokenBoardVisible, tokenBoardSaving: tokenBoardSaving,
+                                   initialTab: cardTab, onTokenBoard: onTokenBoard,
+                                   onSettings: { settingsOpen = true }, visible: visible, onBoard: onBoard,
+                                   initialFace: cardFace, initialFrame: cardFrame)
+                            .zIndex(1)
                     }
                     games
                 }

@@ -41,9 +41,10 @@ enum Snapshot {
         if let table, ["ticket-ready", "ticket-result", "ticket-429"].contains(table) {
             let amount = table == "ticket-ready" ? nil : table == "ticket-429" ? 429 : 50
             content = AnyView(LuckyDrawView(chips: 120 + (amount ?? 0), number: 1, amount: amount))
-        } else if table == "settings" {
+        } else if table == "settings" || table == "settings-token-private" {
             content = AnyView(LoungeView(snapshot: usage, lastScan: .now, chips: store.chips,
-                                         online: true, name: "새벽코더", showSettings: true))
+                                         online: true, tokenBoardVisible: table == "settings",
+                                         name: "새벽코더", showSettings: true))
         } else if table == "readme" {
             // README 대표 이미지: 라운지 · 룰렛 · 슬롯을 나란히 (--locked와 같이 쓰면 VIP HOUR)
             content = AnyView(HStack(alignment: .top, spacing: 20) {
@@ -78,13 +79,23 @@ enum Snapshot {
             // lobby-daily: 지갑의 오늘의 칩 버튼
             let crowd = fakeCrowd(me: me, mode: table)
             let back = table.hasPrefix("lobby-board")
+            let tokens = table.hasPrefix("lobby-board-tokens")
+            let privateTokens = table == "lobby-board-tokens-private"
+            let sampleTokens = [
+                TokenBoardRow(rank: 1, name: "모카", tokens: 12_400_000),
+                TokenBoardRow(rank: 2, name: "새벽코더", tokens: 8_700_000, me: true),
+                TokenBoardRow(rank: privateTokens ? 2 : 3, name: "라떼", tokens: 1_200_000),
+            ].filter { !privateTokens || !$0.me }
             let daily = table == "lobby-daily"
             let whatsNew = table.hasPrefix("lobby-whatsnew") || table == "lobby-new"
             content = AnyView(LoungeView(snapshot: usage, lastScan: .now, chips: store.chips, golden: store.golden(),
                                          online: true, crowd: crowd, board: fakeBoard(table),
+                                         tokenBoard: table == "lobby-board-tokens-empty" ? [] : sampleTokens,
+                                         tokenBoardVisible: !privateTokens,
                                          lastWeekRank: table.hasPrefix("lobby-board-10") || daily ? 3 : nil,
                                          dailyChipsAvailableAt: daily ? store.dailyChipsAvailableAt : nil,
                                          cardFace: back ? .back : .front, cardFrame: table == "lobby-flip" ? 1 : 0,
+                                         cardTab: tokens ? .tokens : .games,
                                          name: "새벽코더", blackjackSeated: table == "lobby-busy" ? 2 : 0,
                                          pokerLine: table == "lobby-busy" ? "TABLE · 3명 앉음" : "TABLE · 비어 있음",
                                          pokerHot: table == "lobby-busy",
@@ -144,7 +155,8 @@ enum Snapshot {
         let record = WeeklyGameRecord(name: "새벽에커피마시는모카", payout: 429_000, stake: 1_000, golden: 0)
         let renderer = ImageRenderer(content: framed.environment(\.snapshotting, true)
             .environment(\.recordPreview, table == "slot-record-empty" ? nil : record)
-            .environment(\.recordHelpPreview, table == "slot-record-hover"))
+            .environment(\.recordHelpPreview, table == "slot-record-hover" || table == "lobby-board-tokens-hover"
+                         || table == "lobby-board-games-hover"))
         renderer.scale = 2
         guard let image = renderer.nsImage,
               let tiff = image.tiffRepresentation,

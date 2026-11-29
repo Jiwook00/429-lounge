@@ -241,6 +241,21 @@ public struct BoardRow: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
+/// 공개한 회원의 주간 환전 집계 토큰
+public struct TokenBoardRow: Decodable, Sendable {
+    public let rank: Int
+    public let name: String
+    public let tokens: Int64
+    public let me: Bool
+
+    public init(rank: Int, name: String, tokens: Int64, me: Bool = false) {
+        self.rank = rank
+        self.name = name
+        self.tokens = tokens
+        self.me = me
+    }
+}
+
 struct LastWeekRank: Decodable, Sendable {
     let rank: Int
 }
