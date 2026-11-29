@@ -3,6 +3,8 @@ status: accepted
 date: 2026-11-27
 ---
 
+> 보드 레벨(4·2·9, HOT), 20% 환급, FEVER 공의 기본 핀 규칙은 [ADR-0026](0026-plinko-bonus-board.md)으로 일부 대체됐다.
+
 # 429 드롭 2판: 4·2·9 보드 레벨(HOT), VIP HOUR 포켓 확장, FEVER 공 40개
 
 ## 배경과 문제

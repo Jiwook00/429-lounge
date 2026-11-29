@@ -7,7 +7,9 @@ enum PlinkoSound: Equatable {
     case launch, good, perfect
     case pin(row: Int, x: Int), gold(x: Int), split
     case lose(x: Int), win(mult: Double, x: Int), big, max
-    case pocket, reelTick, reelStop, reach, fever, refund, letter
+    case pocket, reelTick, reelStop, reach, fever, letter
+    /// BONUS 진입 (429 모티프 팡파레), 777·BAR 당첨, RETRY 칸
+    case bonus, prize(seven: Bool), retry
     case chargeStart, chargeLevel(Int), chargeStop
 }
 
@@ -22,7 +24,7 @@ struct PinPos: Hashable {
     let j: Int
 }
 
-/// 429 드롭 테이블 (ADR-0018, ADR-0019). 서버가 정한 경로를 60ms 틱(칸마다 3틱)으로 재생한다.
+/// 429 드롭 테이블 (ADR-0018, ADR-0019, ADR-0026). 서버가 정한 경로를 60ms 틱(칸마다 3틱)으로 재생한다.
 /// 결과와 지갑은 서버가 정하고, 화면의 지갑·지급 표시·전광판은 공이 칸에 닿을 때 반영한다.
 @MainActor @Observable
 final class PlinkoTable {
@@ -37,28 +39,32 @@ final class PlinkoTable {
     static let bucketY = top + 11 * vStep + 12
     static let maxBalls = 5
     static let stakes: [Int64] = [10, 50, 100, 200]
-    static let multipliers: [Double] = [16, 5, 2, 1.4, 0.8, 0.5, 0.3, 0.5, 0.8, 1.4, 2, 5, 16]
-    static let bucketLabels = ["16", "5", "2", "1.4", ".8", ".5", ".3", ".5", ".8", "1.4", "2", "5", "16"]
+    static let multipliers: [Double] = [16, 5, 2, 1.5, 0.8, 0.5, 0.3, 0.5, 0.8, 1.5, 2, 5, 16]
+    static let bucketLabels = ["16", "5", "2", "1.5", ".8", ".5", ".3", ".5", ".8", "1.5", "2", "5", "16"]
     /// FEVER 공은 배수 ×1.5 (서버 `plinko_path`와 같다)
     static let feverMult = 1.5
-    static let feverLabels = ["24", "7.5", "3", "2.1", "1.2", ".75", ".45", ".75", "1.2", "2.1", "3", "7.5", "24"]
-    /// 4·2·9 = 보드 레벨 (ADR-0019). FEVER가 아닌 포켓마다 한 글자 켜지며 핀이 늘고, 셋 다 켜지면 HOT(다음 포켓까지)
-    static let letterChars = ["4", "2", "9"]
-    /// 레벨마다 새로 생기는 핀 (서버 `plinko_gold`·`plinko_split`과 같다). 앞 레벨 핀에 더해진다
-    static let goldByLevel: [Set<PinPos>] = [
-        [PinPos(r: 8, j: -4), PinPos(r: 8, j: 4)],
-        [PinPos(r: 6, j: -6), PinPos(r: 6, j: 6)],
-        [],
-        [PinPos(r: 9, j: -5), PinPos(r: 9, j: 5), PinPos(r: 7, j: -3), PinPos(r: 7, j: 3)],
-    ]
-    static let splitByLevel: [Set<PinPos>] = [
-        [PinPos(r: 10, j: -8), PinPos(r: 10, j: 8)],
-        [],
-        [PinPos(r: 9, j: -7), PinPos(r: 9, j: 7)],
-        [],
-    ]
-    static func goldPins(level: Int) -> Set<PinPos> { goldByLevel.prefix(level + 1).reduce([]) { $0.union($1) } }
-    static func splitPins(level: Int) -> Set<PinPos> { splitByLevel.prefix(level + 1).reduce([]) { $0.union($1) } }
+    /// ×1.5 한 배수 (2.25는 칸에 안 들어가 2.3으로 줄여 쓴다)
+    static let feverLabels = ["24", "7.5", "3", "2.3", "1.2", ".75", ".45", ".75", "1.2", "2.3", "3", "7.5", "24"]
+    /// B·O·N·U·S = 보드 레벨 (ADR-0026). 포켓마다(FEVER 포함) 한 글자 켜지며 핀이 늘고, 다 켜지면 BONUS(다음 포켓까지)
+    static let letterChars = ["B", "O", "N", "U", "S"]
+    static let bonusLevel = 5
+    /// BONUS 보드의 RETRY 칸 (가운데 ×0.3)
+    static let retryBucket = 6
+    private static func pair(_ r: Int, _ j: Int) -> Set<PinPos> { [PinPos(r: r, j: -j), PinPos(r: r, j: j)] }
+    /// 레벨마다 새로 생기는 핀 (서버·`scripts/drop_ev.py`의 STAGES와 같다). 앞 레벨 핀에 더해진다
+    static let goldByLevel: [Set<PinPos>] = [pair(8, 4), pair(8, 8), [], [], pair(7, 7), []]
+    static let splitByLevel: [Set<PinPos>] = [pair(10, 8), [], pair(11, 9), [], [], []]
+    /// 범퍼: 맞으면 무조건 바깥으로 (N)
+    static let bumpByLevel: [Set<PinPos>] = [[], [], [], pair(10, 10), [], []]
+    /// 깔때기: 맞으면 무조건 안쪽으로 (S = BONUS)
+    static let funnelByLevel: [Set<PinPos>] = [[], [], [], [], [], pair(4, 2)]
+    private static func upTo(_ list: [Set<PinPos>], _ level: Int) -> Set<PinPos> {
+        list.prefix(max(0, level) + 1).reduce([]) { $0.union($1) }
+    }
+    static func goldPins(level: Int) -> Set<PinPos> { upTo(goldByLevel, level) }
+    static func splitPins(level: Int) -> Set<PinPos> { upTo(splitByLevel, level) }
+    static func bumpPins(level: Int) -> Set<PinPos> { upTo(bumpByLevel, level) }
+    static func funnelPins(level: Int) -> Set<PinPos> { upTo(funnelByLevel, level) }
     static let pocketPin = PinPos(r: 6, j: 0)
     static let reelSymbols = ["429", "7", "BAR", "200", "404"]
     static let tickInterval = Duration.milliseconds(60)
@@ -84,10 +90,16 @@ final class PlinkoTable {
     private(set) var beam: Beam?
     private(set) var reel: Reel?
     private(set) var fever: FeverRun?
-    /// 화면의 4·2·9 글자 수 = 보드 레벨 (0~3). 서버 값은 응답에 먼저 오지만 포켓 릴이 멈출 때 켠다
+    /// 화면의 B·O·N·U·S 글자 수 = 보드 레벨 (0~5). 서버 값은 응답에 먼저 오지만 포켓 릴이 멈출 때(FEVER면 FEVER가 끝날 때) 켠다
     private(set) var letters = 0
     /// 방금 켜진 글자 (반짝임용): 몇 번째 글자, 언제까지
     private(set) var letterFlash: (index: Int, until: Int)?
+    /// BONUS 진입 연출이 시작된 틱 (B→O→N→U→S 두 바퀴)
+    private(set) var bonusEnterAt: Int?
+    /// BONUS가 끝나 글자가 S→U→N→O→B로 6틱마다 꺼지는 중: 몇 개에서, 언제부터
+    private(set) var lettersOff: (from: Int, start: Int)?
+    /// RETRY 칸이 반짝이며 생기는 동안
+    private(set) var retrySparkleUntil = -1
     /// VIP HOUR (황금 칩 유효 시간): 포켓 입구가 넓다. 뷰가 넣어 준다
     var vip = false
     /// 이 화면에 들어온 뒤 순이익 (건 칩을 뺀 값). 화면에는 안 보인다 (손익을 띄우면 그만두게 돼서 뺐다). `--table plinko-live` 확인용
@@ -119,7 +131,7 @@ final class PlinkoTable {
         let source: PlinkoBall
         let fever: Bool
         let grade: PlinkoDrop.Grade
-        /// 서버가 이 공에 쓴 보드 레벨 (FEVER 공은 0)
+        /// 서버가 이 공에 쓴 보드 레벨 (FEVER 공도 그 판의 레벨)
         let level: Int
         var seg = 0
         var sub = 0
@@ -130,14 +142,14 @@ final class PlinkoTable {
         var isPocket: Bool { source.pocket }
         var golden: Bool { goldHits > 0 || fever }
         /// 지금 어느 줄에 있나 (포켓 열림 판정)
-        var row: Int { stops[min(max(seg - 1, 0), stops.count - 1)].r }
+        var row: Int { stops.isEmpty ? 12 : stops[min(max(seg - 1, 0), stops.count - 1)].r }
     }
 
     struct Flash { let until: Int; let tone: PlinkoTone }
     struct BucketFlash { let until: Int; let tier: Tier }
     struct Pop: Identifiable { let id: Int; let x: Int; let y: Int; let text: String; let tone: PlinkoTone; let born: Int }
     struct Coin: Identifiable { let id: Int; var x: Double; var y: Double; var vx: Double; var vy: Double; let born: Int }
-    struct Banner { let kind: Kind; let until: Int; let big: String; let sub: String; enum Kind { case big, max, fever, feverEnd } }
+    struct Banner { let kind: Kind; let until: Int; let big: String; let sub: String; enum Kind { case big, max, fever, feverEnd, bonus } }
     struct Beam { let x: Int; let until: Int }
     struct Reel {
         let start: Int
@@ -147,8 +159,11 @@ final class PlinkoTable {
         let reach: Bool
         let drop: Int
         var doneAt: Int?
-        /// HOT 보드가 이 포켓으로 끝났다 (FEVER가 아니고 글자가 0으로)
-        var hotEnd = false
+        let prize: PlinkoPocket.Prize?
+        let win: Int64
+        /// 이 포켓으로 BONUS가 켜졌다 / 끝났다
+        let bonusStart: Bool
+        let bonusEnd: Bool
     }
     struct FeverRun {
         var total: Int64 = 0
@@ -157,6 +172,8 @@ final class PlinkoTable {
         var next: Int
         let drop: Int
         var endAt: Int?
+        /// FEVER가 끝나면 켤 글자 수 (0이면 BONUS가 끝나 모아 둔 글자가 꺼진다)
+        let nextLetters: Int
     }
     enum Tier: Equatable { case lose, win, big, max }
 
@@ -190,6 +207,8 @@ final class PlinkoTable {
     @ObservationIgnored private var lastAutoAt = Date.distantPast
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var reelQueue: [Int] = []
+    /// RETRY 칸에 떨어져 잠깐 뒤 가운데 레인 위에서 다시 떨어질 공
+    private var retries: [(at: Int, spawn: PlinkoBallSpawn, goldHits: Int)] = []
     @ObservationIgnored private var pinSounds = 0
     @ObservationIgnored private var rng: SplitMix
 
@@ -333,15 +352,18 @@ final class PlinkoTable {
         var originPin: PinPos?
         /// FEVER 공 비: 출발점을 첫 핀 위에서 이만큼 옮긴다
         var rain: (dx: Int, dy: Int)? = nil
+        /// RETRY로 다시 떨어지는 공 (포켓을 지나가고, 떠 있는 공 수는 이미 세어 두었다)
+        var retried = false
     }
 
-    private func spawn(_ s: PlinkoBallSpawn) {
+    @discardableResult
+    private func spawn(_ s: PlinkoBallSpawn, goldHits: Int = 0) -> Int {
         var stops: [PinPos] = []
         if s.ball.from == 1, let lane = s.lane {
             stops.append(PinPos(r: 0, j: 2 * lane))
         }
         for (i, j) in s.ball.js.enumerated() { stops.append(PinPos(r: s.ball.from + i, j: j)) }
-        guard let first = stops.first else { return }
+        guard let first = stops.first else { return -1 }
         let originX: Int, originY: Int, fromTop: Bool
         if let origin = s.originPin {
             originX = Self.x(origin.j)
@@ -354,9 +376,12 @@ final class PlinkoTable {
         }
         let id = nextID
         nextID += 1
-        balls.append(SimBall(id: id, drop: s.drop, stops: stops, originX: originX, originY: originY, fromTop: fromTop,
-                             source: s.ball, fever: s.fever, grade: s.grade, level: s.fever ? 0 : s.level))
-        if !s.fever, let i = drops.firstIndex(where: { $0.id == s.drop }) { drops[i].liveBalls += 1 }
+        var ball = SimBall(id: id, drop: s.drop, stops: stops, originX: originX, originY: originY, fromTop: fromTop,
+                           source: s.ball, fever: s.fever, grade: s.grade, level: s.level)
+        ball.goldHits = goldHits
+        balls.append(ball)
+        if !s.fever, !s.retried, let i = drops.firstIndex(where: { $0.id == s.drop }) { drops[i].liveBalls += 1 }
+        return id
     }
 
     /// 지금 위치 (pt). 칸마다 3틱: 핀 위 → 옆으로 튕김 → 다음 핀 쪽
@@ -383,7 +408,7 @@ final class PlinkoTable {
     func enter() {
         closed = false
         sessionNet = 0
-        if drops.isEmpty, fever == nil { letters = store.me?.plinkoLetters ?? 0 }
+        if drops.isEmpty, fever == nil { letters = min(max(store.me?.plinkoLetters ?? 0, 0), Self.bonusLevel) }
         guard driver == nil else { return }
         // 정해진 시각마다 (sleep 길이만큼 기다리면 작업 시간만큼 틱이 조금씩 늘어진다). 많이 밀리면 몰아서 돌지 않고 다시 맞춘다
         driver = Task { [weak self] in
@@ -400,7 +425,7 @@ final class PlinkoTable {
     }
 
     /// 팝오버가 닫혔다: 연출을 그대로 멈춰 두고, 다시 열면(`enter`) 이어서 재생한다.
-    /// 접어 버리면 포켓으로 가던 공의 FEVER를 못 보고 4·2·9만 0이 된 것처럼 보인다
+    /// 접어 버리면 포켓으로 가던 공의 FEVER를 못 보고 B·O·N·U·S만 바뀐 것처럼 보인다
     func pause() {
         cancelCharge()
         auto = false
@@ -427,6 +452,9 @@ final class PlinkoTable {
         reel = nil
         fever = nil
         reelQueue = []
+        retries = []
+        bonusEnterAt = nil
+        lettersOff = nil
         syncHold()
     }
 
@@ -475,19 +503,32 @@ final class PlinkoTable {
     private var needsStep: Bool {
         !balls.isEmpty || reel != nil || fever != nil || !pops.isEmpty || !coins.isEmpty || banner != nil || beam != nil
             || !pinFlash.isEmpty || !bucketFlash.isEmpty || shakeUntil >= tick || gradeUntil >= tick || perfectUntil >= tick
-            || !reelQueue.isEmpty
+            || !reelQueue.isEmpty || !retries.isEmpty || lettersOff != nil || bonusEnterAt != nil
     }
 
     /// 스냅샷용: 틱을 n번 돌린다
     func advance(_ n: Int) { for _ in 0..<n { step() } }
 
-    /// 4·2·9가 다 켜진 HOT 보드 (다음 포켓까지)
-    var hot: Bool { letters >= Self.letterChars.count && fever == nil }
+    /// B·O·N·U·S가 다 켜진 BONUS 보드 (다음 포켓까지)
+    var bonus: Bool { letters >= Self.bonusLevel && fever == nil }
 
-    /// 그릴 보드 레벨: 화면의 글자와, 아직 날고 있는 공이 쓴 레벨 중 큰 것 (FEVER 중엔 기본 핀)
+    /// 화면에 켜 둘 글자 수 (BONUS가 끝나면 S→U→N→O→B로 6틱마다 하나씩 꺼진다)
+    var litLetters: Int {
+        guard let off = lettersOff else { return letters }
+        return max(letters, off.from - max(0, tick - off.start) / 6)
+    }
+
+    /// BONUS 진입 연출 중이면 지금 번쩍이는 글자 (3틱마다 B→O→N→U→S, 두 바퀴)
+    var bonusChase: Int? {
+        guard let start = bonusEnterAt, tick - start < 30 else { return nil }
+        return (tick - start) / 3 % Self.letterChars.count
+    }
+
+    /// 그릴 보드 레벨: 화면의 글자와, 아직 날고 있는 공(FEVER 공 포함)이 쓴 레벨 중 큰 것
     var boardLevel: Int {
-        let flying = balls.lazy.filter { !$0.fever && !$0.done }.map(\.level).max() ?? 0
-        return max(fever == nil ? letters : 0, flying)
+        let flying = balls.lazy.filter { !$0.done }.map(\.level).max() ?? 0
+        let pending = retries.lazy.map(\.spawn.level).max() ?? 0
+        return max(letters, flying, pending)
     }
 
     /// 스냅샷용: 이미 모은 글자 수
@@ -518,9 +559,12 @@ final class PlinkoTable {
         balls.removeAll { $0.done }
         balls.append(contentsOf: born)
 
+        stepRetries()
         stepReel()
         stepFever()
         finishDrops()
+        if let off = lettersOff, litLetters <= letters, t > off.start { lettersOff = nil }
+        if let start = bonusEnterAt, t - start >= 30 { bonusEnterAt = nil }
 
         pinFlash = pinFlash.filter { $0.value.until >= t }
         bucketFlash = bucketFlash.filter { $0.value.until >= t }
@@ -546,7 +590,7 @@ final class PlinkoTable {
             if let d = drops.firstIndex(where: { $0.id == b.drop }) {
                 drops[d].liveBalls -= 1
                 drops[d].reelPending = true
-                // 포켓에 잡힌 것도 그 판의 결과: 건 칩을 여기서 뺀다 (환급·FEVER는 나중에 더해진다)
+                // 포켓에 잡힌 것도 그 판의 결과: 건 칩을 여기서 뺀다 (777·BAR·FEVER는 나중에 더해진다)
                 sessionNet -= chargeStake(d)
             }
             pinFlash[pin] = Flash(until: tick + 30, tone: .gold)
@@ -556,21 +600,27 @@ final class PlinkoTable {
             startReelIfPossible()
             return
         }
-        var tone: PlinkoTone = fever != nil ? .gold : .neon
+        var tone: PlinkoTone = fever != nil || bonus ? .gold : .neon
         var plain = true
+        if Self.bumpPins(level: b.level).contains(pin) {
+            tone = .green
+        } else if Self.funnelPins(level: b.level).contains(pin) {
+            tone = .goldLight
+        }
         if Self.goldPins(level: b.level).contains(pin) {
             balls[i].goldHits += 1
             tone = .goldLight
             plain = false
             addPop(x: p.x, y: p.y - 12, text: "+0.3", tone: .gold)
             onSound?(.gold(x: p.x))
-        } else if Self.splitPins(level: b.level).contains(pin), !b.fever, !b.split, let clone = b.source.split == pin.r ? b.source.clone : nil {
+        } else if Self.splitPins(level: b.level).contains(pin), !b.split, let clone = b.source.split == pin.r ? b.source.clone : nil {
             tone = .cyan
             plain = false
             balls[i].split = true
             addPop(x: p.x, y: p.y - 12, text: "SPLIT", tone: .cyan)
             onSound?(.split)
-            let spawnBall = PlinkoBallSpawn(ball: clone, drop: b.drop, fever: false, grade: b.grade, lane: nil, originPin: pin)
+            let spawnBall = PlinkoBallSpawn(ball: clone, drop: b.drop, fever: b.fever, grade: b.grade, lane: nil,
+                                            level: b.level, originPin: pin)
             spawnLater(spawnBall, born: &born, splitFrom: b)
         }
         if plain, pinSounds < 4 {
@@ -584,14 +634,38 @@ final class PlinkoTable {
     private func spawnLater(_ s: PlinkoBallSpawn, born: inout [SimBall], splitFrom parent: SimBall) {
         var stops: [PinPos] = []
         for (i, j) in s.ball.js.enumerated() { stops.append(PinPos(r: s.ball.from + i, j: j)) }
-        guard let pin = s.originPin, !stops.isEmpty else { return }
+        // 마지막 줄(11)에서 분열한 공은 서버가 `from = 11, js = [j]`(갈라진 핀 한 점)로 보낸다.
+        // 이미 그 핀 위에 있으니 그 점은 건너뛰고 바로 칸으로 간다
+        guard let pin = s.originPin else { return }
+        if stops.first == pin { stops.removeFirst() }
         var clone = SimBall(id: nextID, drop: s.drop, stops: stops, originX: Self.x(pin.j), originY: Self.y(pin.r) - 4,
-                            fromTop: false, source: s.ball, fever: false, grade: s.grade, level: parent.level)
+                            fromTop: false, source: s.ball, fever: s.fever, grade: s.grade, level: parent.level)
         clone.goldHits = parent.goldHits
         clone.split = true
         nextID += 1
         born.append(clone)
-        if let d = drops.firstIndex(where: { $0.id == s.drop }) { drops[d].liveBalls += 1 }
+        if !s.fever, let d = drops.firstIndex(where: { $0.id == s.drop }) { drops[d].liveBalls += 1 }
+    }
+
+    /// RETRY 칸에 떨어진 공: 칸 위에 `Retry-After`를 띄우고 잠깐 뒤 가운데 레인 위에서 같은 공을 다시 떨어뜨린다.
+    /// 떠 있는 공 수는 그대로 두어(내리지 않고) 그 판이 끝나지 않게 한다
+    private func queueRetry(_ b: SimBall, _ next: PlinkoBall) {
+        let x = Self.x(2 * Self.retryBucket - 12)
+        bucketFlash[Self.retryBucket] = BucketFlash(until: tick + 8, tier: .win)
+        addPop(x: x, y: Self.bucketY - 12, text: "Retry-After", tone: .gold)
+        onSound?(.retry)
+        log?("retry 칸 \(Self.retryBucket) → 가운데 레인에서 다시\(b.fever ? " (FEVER)" : "")")
+        retries.append((at: tick + 6,
+                        spawn: PlinkoBallSpawn(ball: next, drop: b.drop, fever: b.fever, grade: .none, lane: 0,
+                                               level: b.level, retried: true),
+                        goldHits: b.goldHits))
+    }
+
+    private func stepRetries() {
+        let due = retries.filter { $0.at <= tick }
+        guard !due.isEmpty else { return }
+        retries.removeAll { $0.at <= tick }
+        for r in due { spawn(r.spawn, goldHits: r.goldHits) }
     }
 
     // MARK: 칸에 닿음
@@ -601,6 +675,10 @@ final class PlinkoTable {
         balls[i].done = true
         let t = tick
         guard let bucket = b.source.bucket else { return }
+        if let next = b.source.retry {
+            queueRetry(b, next)
+            return
+        }
         let rec = drops.firstIndex(where: { $0.id == b.drop })
         let pay = b.source.payout
         let mult = b.source.mult
@@ -655,11 +733,14 @@ final class PlinkoTable {
         reelQueue.removeFirst()
         let t = tick
         let reach = pocket.reach
+        let r = rec.response
         reel = Reel(start: t, result: pocket.reels,
                     stops: [t + 8, t + 14, t + (reach ? 34 : 22)],
                     fever: pocket.fever, reach: reach, drop: id, doneAt: nil,
-                    hotEnd: !pocket.fever && rec.response.letters == 0)
-        log?("reel \(pocket.reels.joined(separator: " ")) \(pocket.fever ? "FEVER" : "환급 \(pocket.refund)")\(reach ? " 리치" : "")")
+                    prize: pocket.fever ? .fever : pocket.prize, win: pocket.win,
+                    bonusStart: r.letters >= Self.bonusLevel && r.level < Self.bonusLevel,
+                    bonusEnd: r.level >= Self.bonusLevel)
+        log?("reel \(pocket.reels.joined(separator: " ")) \(pocket.fever ? "FEVER" : pocket.prize.map { "\($0.rawValue) +\(pocket.win)" } ?? "꽝")\(reach ? " 리치" : "") · 글자 \(r.level) → \(r.letters)")
     }
 
     private func stepReel() {
@@ -683,43 +764,79 @@ final class PlinkoTable {
         let t = tick
         guard let d = drops.firstIndex(where: { $0.id == r.drop }) else { return }
         drops[d].reelPending = false
-        let pocket = drops[d].response.pocket
+        let response = drops[d].response
+        let next = min(max(response.letters, 0), Self.bonusLevel)
         if r.fever {
-            let n = drops[d].response.feverBalls.count
-            fever = FeverRun(n: n, next: t + 10, drop: r.drop)
-            // 글자는 FEVER 줄로 옮겨 가 있다가 FEVER가 끝나면 하나씩 꺼지고 0부터 (보드는 FEVER 동안 기본 핀)
+            let n = response.feverBalls.count
+            fever = FeverRun(n: n, next: t + 10, drop: r.drop, nextLetters: next)
+            // 글자는 FEVER 줄로 옮겨 가 있다가 FEVER가 끝나면 한 칸 오른다 (BONUS였으면 하나씩 꺼지고 0부터).
+            // 보드는 FEVER 동안 이 판의 레벨 그대로
             letterFlash = nil
+            bonusEnterAt = nil
             banner = Banner(kind: .fever, until: t + 24, big: "429 429 429",
                             sub: "FEVER · 공 \(n)개 · ×1.5")
             shake(10)
             burst(x: Self.cx, y: Self.top + 6 * Self.vStep, n: 16)
             onSound?(.fever)
-        } else {
-            let refund = pocket?.refund ?? 0
-            drops[d].unlanded -= refund
-            sessionNet += refund
-            if refund > 0 {
-                addPop(x: Self.cx, y: Self.y(Self.pocketPin.r) - 16, text: "+" + Self.fmt(refund), tone: .green)
-            }
-            onSound?(.refund)
-            let next = min(drops[d].response.letters, Self.letterChars.count)
-            if next > letters {
-                // 글자가 켜지고 그 레벨의 새 핀이 반짝이며 생긴다
-                letterFlash = (next - 1, t + 20)
-                for pin in Self.goldByLevel[next] { pinFlash[pin] = Flash(until: t + 24, tone: .goldLight) }
-                for pin in Self.splitByLevel[next] { pinFlash[pin] = Flash(until: t + 24, tone: .cyan) }
-                if next == Self.letterChars.count {
-                    // HOT: 다음 포켓까지 보드가 달아오른다
-                    shake(6)
-                    onSound?(.reach)
-                } else {
-                    onSound?(.letter)
-                }
-            } else if next < letters {
-                letterFlash = nil
-            }
-            letters = next
+            return
         }
+        let win = r.win
+        if win > 0 {
+            // 777·BAR 지급은 릴이 멈출 때 지갑에 보인다
+            drops[d].unlanded -= win
+            sessionNet += win
+            let seven = r.prize == .seven
+            addPop(x: Self.cx, y: Self.y(Self.pocketPin.r) - 24, text: "+" + Self.fmt(win), tone: seven ? .gold : .cream)
+            if seven {
+                burst(x: Self.cx, y: Self.y(Self.pocketPin.r), n: 14)
+                shake(6)
+            }
+            onSound?(.prize(seven: seven))
+            log?("prize \(r.prize?.rawValue ?? "?") +\(win) · 표시 칩 \(shown(chips: store.chips))")
+        }
+        let wasBonus = letters >= Self.bonusLevel
+        setLetters(next, at: t, quiet: win > 0)
+        if wasBonus, next < Self.bonusLevel, r.prize != nil {
+            // 당첨 문구가 릴 제목을 차지하니 BONUS 끝은 글자 줄 아래에 따로 띄운다
+            addPop(x: 45, y: 34, text: "BONUS 끝", tone: .muted)
+        }
+    }
+
+    /// 글자 수를 바꾼다. 오르면 다음 글자가 반짝이며 켜지고 그 레벨의 새 핀이 생긴다.
+    /// S가 켜지면 BONUS 진입, BONUS에서 내려가면 S→U→N→O→B로 꺼진다(`animateOff`)
+    private func setLetters(_ next: Int, at t: Int, quiet: Bool = false, animateOff: Bool = true) {
+        if next > letters {
+            lettersOff = nil
+            letterFlash = (next - 1, t + 20)
+            for lv in (letters + 1)...next {
+                for pin in Self.goldByLevel[lv] { pinFlash[pin] = Flash(until: t + 24, tone: .goldLight) }
+                for pin in Self.splitByLevel[lv] { pinFlash[pin] = Flash(until: t + 24, tone: .cyan) }
+                for pin in Self.bumpByLevel[lv] { pinFlash[pin] = Flash(until: t + 24, tone: .green) }
+                for pin in Self.funnelByLevel[lv] { pinFlash[pin] = Flash(until: t + 30, tone: .goldLight) }
+            }
+            if next >= Self.bonusLevel {
+                enterBonus(at: t)
+            } else if !quiet {
+                onSound?(.letter)
+            }
+        } else if next < letters {
+            letterFlash = nil
+            bonusEnterAt = nil
+            if animateOff, letters >= Self.bonusLevel { lettersOff = (from: letters, start: t + 6) }
+        }
+        letters = next
+    }
+
+    /// BONUS 진입 (약 2초): 글자가 B→O→N→U→S 두 바퀴 번쩍, 보드 흔들림 + 금화, 가운데 `BONUS!` 배너,
+    /// 깔때기 핀과 RETRY 칸이 반짝이며 생긴다
+    private func enterBonus(at t: Int) {
+        bonusEnterAt = t
+        letterFlash = nil
+        retrySparkleUntil = t + 30
+        banner = Banner(kind: .bonus, until: t + 34, big: "BONUS!", sub: "다음 포켓까지")
+        shake(10)
+        burst(x: Self.cx, y: Self.top + 4 * Self.vStep, n: 16)
+        onSound?(.bonus)
     }
 
     // MARK: FEVER
@@ -734,12 +851,13 @@ final class PlinkoTable {
                 let lane = ball.from == 1 ? (ball.js.first ?? 0) : 0
                 // 공 비: 위쪽 여기저기서 쏟아져 입구 핀으로 모인다
                 let rain = (dx: Int.random(in: -40...40, using: &rng), dy: -Int.random(in: 4...24, using: &rng))
-                spawn(PlinkoBallSpawn(ball: ball, drop: f.drop, fever: true, grade: .none, lane: lane, rain: rain))
+                spawn(PlinkoBallSpawn(ball: ball, drop: f.drop, fever: true, grade: .none, lane: lane,
+                                      level: d.response.level, rain: rain))
                 f.spawned += 1
                 f.next = t + 2
                 if let i = drops.firstIndex(where: { $0.id == f.drop }) { drops[i].feverLeft -= 1 }
             }
-            if f.spawned >= f.n, !balls.contains(where: { $0.fever }) {
+            if f.spawned >= f.n, !balls.contains(where: { $0.fever }), !retries.contains(where: { $0.spawn.fever }) {
                 f.endAt = t
                 banner = Banner(kind: .feverEnd, until: t + 40, big: "+" + Self.fmt(f.total), sub: "FEVER 끝 · 공 \(f.n)개 합계")
                 letterFlash = nil
@@ -751,7 +869,8 @@ final class PlinkoTable {
         }
         if let end = f.endAt, t > end + 40 {
             fever = nil
-            letters = 0
+            // BONUS였으면 FEVER 줄에서 이미 하나씩 꺼졌다
+            setLetters(f.nextLetters, at: t, animateOff: false)
             startReelIfPossible()
         } else {
             fever = f

@@ -12,6 +12,13 @@ enum WhatsNew {
 
     /// 새 버전을 낼 때 여기에 한 줄 더한다 (회원에게 알릴 게 없으면 안 더해도 된다). 카피 톤은 DESIGN.md §11
     static let notes: [ReleaseNote] = [
+        ReleaseNote(version: "0.19.0",
+                    lines: [
+                        "429 드롭: 포켓마다 B·O·N·U·S가 켜져요. 다 켜지면 BONUS 보드",
+                        "BONUS 땐 가운데 칸이 RETRY, 한 번 더 떨어져요",
+                        "포켓 777이면 ×5, BAR면 ×2",
+                    ],
+                    game: Game.plinko.rawValue),
         ReleaseNote(version: "0.18.0",
                     lines: [
                         "인디언 포커: 테이블을 만들 때 앤티를 고를 수 있어요 (10 · 20 · 50 · 100)",

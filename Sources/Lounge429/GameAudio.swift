@@ -154,7 +154,7 @@ final class GameAudio {
     func warmPlinko() {
         guard enabled, visible else { return }
         drop.warm(["dropCharge", "dropLaunch", "dropGood", "dropPerfect", "dropGold", "dropSplit", "dropLand", "win", "bigWin",
-                   "dropMax", "dropPocket", "reel", "dropReach", "dropFever", "push"] + (0..<12).map { "dropPin\($0)" })
+                   "dropMax", "dropPocket", "reel", "dropReach", "dropFever"] + (0..<12).map { "dropPin\($0)" })
     }
 
     /// 429 드롭 소리. 소리 끄기·창 닫기면 아무것도 안 낸다 (충전음 루프는 `refreshPlayback`이 끊는다)
@@ -180,8 +180,10 @@ final class GameAudio {
         case .reelStop: drop.play("reel")
         case .reach: drop.play("dropReach")
         case .fever: drop.play("dropFever")
-        case .refund: drop.play("push")
         case .letter: drop.play("dropGold")
+        case .bonus: drop.play("dropMax")
+        case .prize(let seven): drop.play(seven ? "bigWin" : "win")
+        case .retry: drop.play("dropPocket")
         }
     }
 

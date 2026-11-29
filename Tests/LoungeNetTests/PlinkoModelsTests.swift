@@ -61,10 +61,48 @@ import Testing
         #expect(old.letters == 0 && old.level == 0 && !old.vip && old.player.plinkoLetters == 0)
     }
 
+    /// BONUS(레벨 5) 보드 (ADR-0026): 첫 공이 RETRY 칸에 떨어져 가운데 레인에서 다시 떨어지고, 그 공이 마지막 줄 (11, 9)에서 분열
+    static let retry = #"""
+{"ball":{"js":[0,1,0,-1,0,1,0,1,0,-1,0,1],"from":0,"gold":0.3,"mult":0,"payout":0,"pocket":false,"split":null,"clone":null,"bucket":6,"retry":{"js":[0,1,2,3,4,5,6,7,8,9,10,9],"from":0,"gold":0.3,"mult":2.3,"payout":230,"pocket":false,"split":11,"bucket":11,"retry":null,"clone":{"js":[9],"from":11,"gold":0.3,"mult":2.3,"payout":230,"pocket":false,"split":null,"clone":null,"retry":null,"bucket":10}}},"fever":false,"payout":460,"pocket":null,"top_mult":2.3,"fever_balls":[],"letters":5,"level":5,"vip":false,"lane":0,"power":500,"grade":"none","amount":100,"golden":false,"player":{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"철수","chips":4290,"plinko_letters":5}}
+"""#
+
+    static let seven = #"""
+{"ball":{"js":[0,1,0,-1,0,1,0],"from":0,"gold":0,"mult":0,"clone":null,"split":null,"bucket":null,"payout":0,"pocket":true,"retry":null},"fever":false,"payout":250,"pocket":{"fever":false,"reels":["7","7","7"],"prize":"777","win":250,"refund":0},"top_mult":0,"fever_balls":[],"letters":2,"level":1,"vip":false,"lane":0,"power":500,"grade":"none","amount":50,"golden":false,"player":{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"철수","chips":4290,"plinko_letters":2}}
+"""#
+
+    @Test func retryAndLastRowSplit() throws {
+        let d = try Self.decode(Self.retry)
+        #expect(d.level == 5 && d.letters == 5)
+        #expect(d.ball.bucket == 6 && d.ball.payout == 0 && d.ball.mult == 0 && d.ball.gold == 0.3)
+        let again = try #require(d.ball.retry)
+        #expect(again.from == 0 && again.js.first == 0 && again.retry == nil && again.split == 11)
+        #expect(again.clone?.from == 11 && again.clone?.js == [9] && again.clone?.bucket == 10)
+        #expect(d.ball.totalPayout == d.payout && d.ball.topMult == 2.3)
+        // 옛 응답은 retry가 없다
+        #expect(try Self.decode(Self.split).ball.retry == nil)
+    }
+
+    @Test func prizes() throws {
+        let d = try Self.decode(Self.seven)
+        #expect(d.pocket?.prize == .seven && d.pocket?.win == 250 && d.pocket?.refund == 0 && d.pocket?.reach == false)
+        let fever = try Self.decode(Self.fever)
+        #expect(fever.pocket?.prize == .fever && fever.pocket?.win == 0)
+        // 옛 응답(prize·win 없음)은 꽝, 0
+        let old = try Self.decode(Self.pocket)
+        #expect(old.pocket?.prize == nil && old.pocket?.win == 0)
+        // 모르는 당첨 이름도 깨지지 않는다
+        let odd = try Self.decode(Self.seven.replacingOccurrences(of: #""prize":"777""#, with: #""prize":"cherry""#))
+        #expect(odd.pocket?.prize == nil && odd.pocket?.win == 250)
+    }
+
     @Test func roundTrip() throws {
-        let d = try Self.decode(Self.split)
-        let again = try JSONDecoder().decode(PlinkoDrop.self, from: JSONEncoder().encode(d))
-        #expect(again.ball == d.ball)
+        for json in [Self.split, Self.retry] {
+            let d = try Self.decode(json)
+            let again = try JSONDecoder().decode(PlinkoBall.self, from: JSONEncoder().encode(d.ball))
+            #expect(again == d.ball)
+        }
+        let p = try #require(try Self.decode(Self.seven).pocket)
+        #expect(try JSONDecoder().decode(PlinkoPocket.self, from: JSONEncoder().encode(p)) == p)
     }
 
     @Test func gauge() {

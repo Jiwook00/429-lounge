@@ -127,7 +127,8 @@ enum Snapshot {
                                            chips: store.chips, golden: table == "roulette-golden" ? 3 : store.golden(),
                                            showHelp: table == "roulette-help"))
         } else if let table, table.hasPrefix("plinko") {
-            // plinko-idle | -charging | -flying | -win | -big | -max | -pocket | -letters | -hot | -fever | -fever-end | -vip
+            // plinko-idle | -charging | -flying | -win | -big | -max | -pocket | -letters | -777 | -bar | -bonus-enter
+            // | -bonus (= -hot) | -retry | -bonus-end | -fever | -fever-end | -vip
             let vip = locked || table == "plinko-vip"
             let plinko = fakePlinko(store: store, me: me, mode: table)
             plinko.vip = vip
@@ -844,12 +845,17 @@ enum Snapshot {
     static func fakePlinko(store: LoungeStore, me: Player, mode: String) -> PlinkoTable {
         let table = PlinkoTable(store: store, seed: 429)
         func drop(_ lane: Int, grade: PlinkoDrop.Grade = .none, amount: Int64 = 100, forceCatch: Bool = false,
-                  reels: [String]? = nil, fever: Bool = false, letters: Int = 0, level: Int = 0,
+                  reels: [String]? = nil, prize: PlinkoPocket.Prize? = nil, level: Int = 0,
                   matching: (PlinkoBall) -> Bool = { _ in true }) {
             let player = Player(id: me.id, name: me.name, chips: Int64(store.chips), goldenChips: me.goldenChips, goldenUntil: me.goldenUntil)
             table.preview(drop: PlinkoFake.drop(player: player, lane: lane, amount: amount, grade: grade,
-                                                forceCatch: forceCatch, reels: reels, fever: fever,
-                                                letters: letters, level: level, matching: matching))
+                                                forceCatch: forceCatch, reels: reels, prize: prize,
+                                                level: level, matching: matching))
+        }
+        /// 릴이 멈추고 n틱 뒤까지
+        func untilReelDone(_ n: Int) {
+            for _ in 0..<200 where table.reel?.doneAt == nil { table.advance(1) }
+            table.advance(n)
         }
         switch mode {
         case "plinko-charging":
@@ -863,7 +869,7 @@ enum Snapshot {
             table.advance(6)
         case "plinko-flying":
             // 분열: 오른쪽 레인 공이 (10, 8) 분열 핀을 맞고 둘로 갈라진 직후. 다른 공은 왼쪽 레인
-            drop(1, grade: .good) { $0.split != nil && $0.clone != nil }
+            drop(1, grade: .good) { $0.split == 10 && $0.clone != nil }
             table.advance(10)
             drop(-1) { $0.bucket != nil && $0.split == nil }
             table.advance(24)
@@ -880,25 +886,49 @@ enum Snapshot {
             drop(0, forceCatch: true) { $0.pocket }
             table.advance(38)
         case "plinko-letters":
-            // 포켓 릴이 꽝으로 멈추고 "2"가 켜지며 파란 분열 핀이 생긴 순간
+            // B·O가 켜진 보드에서 포켓 릴이 꽝으로 멈추고 N이 켜지며 초록 범퍼 핀이 생긴 순간
+            table.previewLetters(2)
+            drop(0, forceCatch: true, reels: ["7", "BAR", "404"], level: 2) { $0.pocket }
+            untilReelDone(3)
+        case "plinko-777", "plinko-bar":
+            // 포켓 릴이 777(×5) / BAR(×2)로 멈추고 지급이 뜬 순간. B가 켜진 보드에서 O가 켜진다
             table.previewLetters(1)
-            drop(0, forceCatch: true, reels: ["7", "BAR", "404"], letters: 2, level: 1) { $0.pocket }
-            table.advance(46)
-        case "plinko-hot":
-            // 4·2·9 HOT: 핀이 다 늘어난 보드에서 공 둘이 내려가는 중
-            table.previewLetters(3)
-            drop(-1, level: 3) { $0.bucket != nil && $0.gold > 0 }
+            drop(0, forceCatch: true, prize: mode == "plinko-777" ? .seven : .bar, level: 1) { $0.pocket }
+            untilReelDone(4)
+        case "plinko-bonus-enter":
+            // U까지 켜진 보드에서 포켓이 꽝 → S가 켜지며 BONUS 진입 (글자가 한 칸씩 번쩍, 배너, 깔때기·RE 칸 생김)
+            table.previewLetters(4)
+            drop(0, forceCatch: true, reels: ["404", "BAR", "7"], level: 4) { $0.pocket }
+            untilReelDone(8)
+        case "plinko-hot", "plinko-bonus":
+            // BONUS: 핀이 다 늘어난 보드에서 공 둘이 내려가는 중 (테두리 전구가 돈다)
+            table.previewLetters(5)
+            drop(-1, level: 5) { $0.bucket != nil && $0.bucket != 6 && $0.gold > 0 }
             table.advance(14)
-            drop(1, level: 3) { $0.bucket != nil && $0.split != nil }
+            drop(1, level: 5) { $0.bucket != nil && $0.split != nil && $0.retry == nil }
             table.advance(20)
+        case "plinko-retry":
+            // BONUS 보드에서 공이 RE 칸에 떨어져 `Retry-After`가 뜨고, 가운데 레인 위에서 다시 떨어지기 시작
+            table.previewLetters(5)
+            drop(0, level: 5) { $0.retry != nil && $0.clone == nil && ($0.retry?.bucket ?? 6) != 6 }
+            for _ in 0..<80 where !table.pops.contains(where: { $0.text == "Retry-After" }) { table.advance(1) }
+            table.advance(9)
+        case "plinko-bonus-end":
+            // BONUS 보드의 다음 포켓: 릴이 멈추고 `BONUS 끝`, 글자가 S→U→N 순으로 꺼지는 중
+            table.previewLetters(5)
+            drop(0, forceCatch: true, reels: ["429", "7", "200"], level: 5) { $0.pocket }
+            untilReelDone(14)
         case "plinko-fever":
-            drop(0, forceCatch: true, fever: true) { $0.pocket }
+            // O까지 켜진 보드에서 FEVER: 공 40개도 그 보드 그대로
+            table.previewLetters(2)
+            drop(0, forceCatch: true, prize: .fever, level: 2) { $0.pocket }
             table.advance(100)
         case "plinko-fever-end":
-            // FEVER가 끝나고 4·2·9가 하나씩 꺼지는 중
-            drop(0, forceCatch: true, fever: true) { $0.pocket }
-            for _ in 0..<600 where table.fever?.endAt == nil { table.advance(1) }
-            table.advance(8)
+            // BONUS에서 FEVER가 끝나고 B·O·N·U·S가 S부터 하나씩 꺼지는 중
+            table.previewLetters(5)
+            drop(0, forceCatch: true, prize: .fever, level: 5) { $0.pocket }
+            for _ in 0..<800 where table.fever?.endAt == nil { table.advance(1) }
+            table.advance(14)
         case "plinko-vip":
             // VIP HOUR: 포켓 입구가 늘 열려 있다
             table.previewLetters(1)
