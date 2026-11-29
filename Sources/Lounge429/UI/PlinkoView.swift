@@ -10,9 +10,12 @@ struct PlinkoView: View {
     /// VIP HOUR (429 리셋 전): 포켓 입구가 넓다
     var vip: Bool = false
     var onBack: () -> Void = {}
+    /// 스냅샷용: 설명 카드를 펼친 채로
+    var showHelp = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pressing = false
+    @State private var help = false
 
     /// 점멸 위상 (동작 줄이기면 늘 켠 상태)
     private func phase(_ t: Int, _ half: Int) -> Bool { table.reduced || t % (half * 2) < half }
@@ -37,6 +40,14 @@ struct PlinkoView: View {
         .padding(14)
         .frame(width: LoungeView.width)
         .background(flashBg ? Theme.panel : Theme.bg)
+        // 설명 카드: 보드와 조작 영역 위에 (위 줄과 지갑 줄은 그대로 보이게)
+        .overlay(alignment: .top) {
+            if help || showHelp {
+                PlinkoHelp { help = false }
+                    .padding(.top, 44)
+                    .padding(.horizontal, 14)
+            }
+        }
         .foregroundStyle(Theme.cream)
         .onChange(of: reduceMotion, initial: true) { _, value in table.reduced = value }
         .onChange(of: vip, initial: true) { _, value in table.vip = value }
@@ -77,8 +88,15 @@ struct PlinkoView: View {
                     Text("×\(golden)").font(Fonts.mono()).foregroundStyle(Theme.gold)
                 }
             }
+            Button { help.toggle() } label: {
+                Text("?").font(Fonts.bold()).foregroundStyle(help ? Theme.bg : Theme.gold)
+                    .frame(width: 20, height: 20)
+                    .pixelBox(fill: help ? Theme.gold : Theme.goldBg, border: Theme.gold)
+            }
+            .buttonStyle(.plain)
+            .help("429 드롭 방법")
         }
-        .frame(height: 16)
+        .frame(height: 20)
     }
 
     // MARK: - 보드
