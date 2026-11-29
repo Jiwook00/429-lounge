@@ -122,8 +122,10 @@ enum Snapshot {
             plinko.vip = vip
             content = AnyView(PlinkoView(table: plinko, chips: store.chips, golden: vip ? 3 : store.golden(), vip: vip))
         } else if let table, table.hasPrefix("slot") {
-            content = AnyView(SlotView(machine: fakeSlot(store: store, me: me, mode: table), chips: store.chips,
-                                       golden: store.golden(), vip: locked))
+            let chips = ["slot-low", "slot-golden"].contains(table) ? 420 : store.chips
+            let golden = ["slot-quick", "slot-edit", "slot-golden"].contains(table) ? 1 : store.golden()
+            content = AnyView(SlotView(machine: fakeSlot(store: store, me: me, mode: table), chips: chips,
+                                       golden: golden, vip: locked))
         } else {
             content = AnyView(VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -700,11 +702,12 @@ enum Snapshot {
             let store = LoungeStore(live: false)
             await store.connect()
             guard store.me != nil else { print("connect failed"); exit(1) }
-            let machine = SlotMachine(store: store)
-            machine.stake = 10
+            let machine = SlotMachine(store: store, defaults: nil)
+            machine.stakeDraft = "10"
+            machine.confirmStake()
             for i in 1...spins {
                 let before = store.chips
-                await machine.spin()
+                await machine.spin(golden: false)
                 let r = machine.result
                 print("spin \(i): \(r?.initialReels.joined(separator: " ") ?? "-") → \(r?.reels.joined(separator: " ") ?? "-") glitched \(r?.glitched ?? []) vip \(r?.vip ?? false) ×\(r?.payoutMultiplier ?? -1) payout \(r?.payout ?? -1) · chips \(before) → \(store.chips) \(machine.message ?? "")")
             }
@@ -889,12 +892,22 @@ enum Snapshot {
     }
 
     private static func fakeSlot(store: LoungeStore, me: Player, mode: String) -> SlotMachine {
-        let m = SlotMachine(store: store)
+        let m = SlotMachine(store: store, defaults: nil)
         func result(_ reels: [String], _ mult: Int, initial: [String]? = nil, glitched: [Int] = []) -> SlotResult {
             SlotResult(reels: reels, initialReels: initial, glitched: glitched, vip: true,
                        multiplier: mult, payout: 50 * Int64(mult), player: me)
         }
         switch mode {
+        case "slot-input": m.openStakeEditor()
+        case "slot-custom", "slot-quick", "slot-edit", "slot-low", "slot-golden":
+            m.stakeDraft = "750"
+            m.confirmStake()
+            if mode == "slot-quick" { m.selectPreset(50) }
+            if mode == "slot-edit" {
+                m.openStakeEditor()
+                m.stakeDraft = "500"
+            }
+            if mode == "slot-golden" { m.useGolden = true }
         case "slot-spinning": m.preview(result: result(["bar", "bar", "bar"], 20), elapsed: 0.75, pending: true)
         case "slot-glitch":
             // 세 릴이 멈추고 500 글리치가 한창인 순간

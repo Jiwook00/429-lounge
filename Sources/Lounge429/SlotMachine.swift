@@ -62,7 +62,23 @@ final class SlotMachine {
         case glitching(SlotSymbol)
     }
 
-    var stake: Int64 = 50
+    static let presets: [Int64] = [50, 100, 200]
+    static let stakeRange: ClosedRange<Int64> = 1...1_000
+
+    private static let customStakeKey = "slot.customStake"
+    private static let presetKey = "slot.preset"
+
+    private(set) var customStake: Int64?
+    private var preset: Int64?
+    var stake: Int64 { preset ?? customStake ?? Self.presets[0] }
+    var customSelected: Bool { preset == nil && customStake != nil }
+    var stakeDraft: String?
+    var validDraft: Int64? {
+        guard let draft = stakeDraft?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !draft.isEmpty, draft.utf8.allSatisfy({ (48...57).contains($0) }),
+              let amount = Int64(draft), Self.stakeRange.contains(amount) else { return nil }
+        return amount
+    }
     var useGolden = false
     /// 최종 릴
     private(set) var reels: [SlotSymbol] = [.seven, .s429, .seven]
@@ -82,9 +98,49 @@ final class SlotMachine {
     static let glitchRespin: TimeInterval = 0.6
 
     private let store: LoungeStore
+    private let defaults: UserDefaults?
 
-    init(store: LoungeStore) {
+    init(store: LoungeStore, defaults: UserDefaults? = .standard) {
         self.store = store
+        self.defaults = defaults
+        let saved = Int64(defaults?.integer(forKey: Self.customStakeKey) ?? 0)
+        customStake = Self.stakeRange.contains(saved) ? saved : nil
+        let lastPreset = Int64(defaults?.integer(forKey: Self.presetKey) ?? 0)
+        if Self.presets.contains(lastPreset) {
+            preset = lastPreset
+        } else if customStake == nil {
+            preset = Self.presets[0]
+        }
+    }
+
+    func selectPreset(_ amount: Int64) {
+        guard Self.presets.contains(amount) else { return }
+        select(preset: amount)
+    }
+
+    func selectCustomStake() {
+        guard customStake != nil else { return }
+        select(preset: nil)
+    }
+
+    func openStakeEditor() {
+        stakeDraft = String(customStake ?? stake)
+    }
+
+    func confirmStake() {
+        guard let amount = validDraft else { return }
+        customStake = amount
+        defaults?.set(Int(amount), forKey: Self.customStakeKey)
+        selectCustomStake()
+    }
+
+    private func select(preset: Int64?) {
+        self.preset = preset
+        // 0은 저장한 직접 입력값을 선택한 상태다.
+        defaults?.set(Int(preset ?? 0), forKey: Self.presetKey)
+        useGolden = false
+        stakeDraft = nil
+        message = nil
     }
 
     var glitched: [Int] { result?.glitched ?? [] }
@@ -136,11 +192,11 @@ final class SlotMachine {
     /// 릴이 다 멈춘 뒤의 승리 연출 단계
     var tier: WinTier? { result.flatMap { WinTier(multiplier: $0.payoutMultiplier) } }
 
-    func spin() async {
+    func spin(golden: Bool) async {
         let now = Date()
-        guard !isSpinning(at: now) else { return }
-        let golden = useGolden && store.golden() > 0
+        guard !isSpinning(at: now), pendingChips == nil, stakeDraft == nil else { return }
         let amount = golden ? 100 : stake
+        guard golden ? store.golden() > 0 : store.chips >= amount else { return }
         startedAt = now
         revealAt = nil
         result = nil
@@ -152,12 +208,18 @@ final class SlotMachine {
             apply(r)
             // 최소 0.25초는 돌게 해서 "당겼다"는 손맛을 남긴다
             revealAt = max(Date(), now.addingTimeInterval(0.25))
-            if golden, store.golden() <= 1 { useGolden = false }
             let wait = finishAt?.timeIntervalSinceNow ?? 0
             try? await Task.sleep(for: .seconds(max(0, wait)))
             store.update(r.player)
+            if golden, store.golden() == 0 { useGolden = false }
             pendingChips = nil
         } catch {
+            if let error = error as? LoungeError {
+                switch error {
+                case .server("insufficient_chips"), .server("no_golden"): await store.refreshMe()
+                default: break
+                }
+            }
             startedAt = nil
             pendingChips = nil
             message = error.localizedDescription
