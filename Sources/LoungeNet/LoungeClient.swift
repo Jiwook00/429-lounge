@@ -231,10 +231,10 @@ public final class LoungeClient: Sendable {
         } catch { throw LoungeError.wrap(error) }
     }
 
-    /// 테이블을 만들고 앉는다 (나 + 봇 1~3명). 첫 판이 바로 시작된다
-    public func ipCreate(bots: Int) async throws -> IPState {
+    /// 테이블을 만들고 앉는다 (나 + 봇 1~3명, 앤티 10~100). 첫 판이 바로 시작된다
+    public func ipCreate(bots: Int, ante: Int = Int(IndianPoker.ante)) async throws -> IPState {
         do {
-            return try await supabase.rpc("ip_create", params: ["p_bots": bots]).execute().value
+            return try await supabase.rpc("ip_create", params: ["p_bots": bots, "p_ante": ante]).execute().value
         } catch { throw LoungeError.wrap(error) }
     }
 
@@ -260,7 +260,7 @@ public final class LoungeClient: Sendable {
         } catch { throw LoungeError.wrap(error) }
     }
 
-    /// 이번 판 앤티 10칩 (ADR-0024). hand는 보고 있는 앤티 단계 판의 `hand.id`.
+    /// 이번 판 앤티(테이블 앤티, ADR-0024·0025). hand는 보고 있는 앤티 단계 판의 `hand.id`.
     /// 안 되면 던지지 않고 `rejected`(`not_ante_phase` · `stale_hand` · `already_anted` · `insufficient_chips`)가 붙은 최신 상태
     public func ipAnte(table: Int64, hand: Int64) async throws -> IPState {
         do {

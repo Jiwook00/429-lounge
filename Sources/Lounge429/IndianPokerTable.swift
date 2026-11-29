@@ -87,6 +87,8 @@ final class IndianPokerTable {
     /// 새 테이블 최대 인원 (2~4, 기본 4). 빈 자리는 봇이 채우고 사람이 오면 다음 판부터 비킨다.
     /// 만드는 요청 중엔 바꿀 수 없다(`chooseSeats`) → 미리보기와 서버로 간 값이 늘 같다
     private(set) var maxSeats = 4
+    /// 만들기 화면에서 고른 앤티 (프리셋 10·20·50·100). 칩이 모자라면 `create()` 전에 낮춘다
+    private(set) var ante = Int(IndianPoker.ante)
     /// 로비에서 "새 테이블 만들기"를 눌러 만들기 화면을 보는 중
     var creating = false
     /// 레이즈(베팅) 패널을 펼쳤는지와 고른 금액 ("지금 베팅 위로 더 올리는 칩")
@@ -191,6 +193,17 @@ final class IndianPokerTable {
     func chooseSeats(_ seats: Int) {
         guard !busy, !joinPending else { return }
         maxSeats = IndianPoker.clampSeats(seats)
+    }
+
+    /// 앤티 고르기. 입장·만들기 요청 중엔 잠긴다
+    func chooseAnte(_ ante: Int) {
+        guard !busy, !joinPending, IndianPoker.antePresets.contains(ante) else { return }
+        self.ante = ante
+    }
+
+    /// 만들기 화면을 열 때: 가진 칩으로 낼 수 있는 앤티까지 낮춘다 (고른 값 이하의 가장 큰 프리셋)
+    func fitAnte(chips: Int64) {
+        if let fit = IndianPoker.affordableAnte(chips: chips, preferred: ante) { ante = fit }
     }
 
     /// 입장 판단 결과를 따른다
@@ -384,7 +397,7 @@ final class IndianPokerTable {
             guard live else { flights.append(ChipFlight(kind: .bet, seat: seat.seat, at: .distantPast, chips: delta)); continue }
             var rest = delta
             if have == 0 {
-                let ante = min(rest, IndianPoker.ante)
+                let ante = min(rest, s.table.ante)
                 let at = seat.bot ? base.addingTimeInterval(Double(botSlot + 1) * Self.botAnteGap) : now
                 append(.ante, seat: seat.seat, chips: ante, from: at)
                 rest -= ante
@@ -487,7 +500,8 @@ final class IndianPokerTable {
     func create() async {
         // 서버는 봇 수를 받는다: 최대 인원 − 나 (범위를 먼저 자른 뒤 뺀다)
         let bots = IndianPoker.bots(forSeats: maxSeats)
-        await enter { try await $0.ipCreate(bots: bots) }
+        let ante = ante
+        await enter { try await $0.ipCreate(bots: bots, ante: ante) }
     }
 
     func join(_ table: Int64) async {
@@ -590,7 +604,7 @@ final class IndianPokerTable {
         return min(8, pow(2, Double(leaveAttempts - 1)))
     }
 
-    /// 이번 판 앤티 10칩 (ADR-0024). 서버는 안 되면 던지지 않고 최신 상태 + `rejected`를 준다.
+    /// 이번 판 앤티(테이블 앤티, ADR-0024·0025). 서버는 안 되면 던지지 않고 최신 상태 + `rejected`를 준다.
     /// 지난 판·이미 냄·앤티 단계가 아님은 조용히 새 상태만, 잔액 부족은 문구로
     func ante() async {
         guard let store, let id = tableID, let h = hand, h.phase == .ante, !busy, leaving == nil else { return }

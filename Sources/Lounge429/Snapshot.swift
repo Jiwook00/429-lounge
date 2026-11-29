@@ -255,19 +255,20 @@ enum Snapshot {
         switch mode {
         case "ip-lobby", "ip-lobby-broke", "ip-lobby-left":
             table.preview(lobby: IPLobby(now: now, tables: [
-                .init(id: 1, capacity: 4, humans: 2, names: ["철수", "도윤"], handNo: 12),
-                .init(id: 2, capacity: 3, humans: 1, names: ["민지"], handNo: 5),
-                .init(id: 3, capacity: 2, humans: 1, names: ["도윤"], handNo: 3),
+                .init(id: 1, capacity: 4, ante: 10, humans: 2, names: ["철수", "도윤"], handNo: 12),
+                .init(id: 2, capacity: 3, ante: 50, humans: 1, names: ["민지"], handNo: 5),
+                .init(id: 3, capacity: 2, ante: 100, humans: 1, names: ["도윤"], handNo: 3),
                 .init(id: 4, capacity: 4, humans: 4, names: ["하준", "서아", "윤호", "다은"], handNo: 30),
             ]), leftNotice: mode == "ip-lobby-left" ? .noAnte : nil)
             return table
         case "ip-lobby-empty":
             table.preview(lobby: IPLobby(now: now, tables: []))
             return table
-        case "ip-create", "ip-create-2":
+        case "ip-create", "ip-create-2", "ip-create-50":
             table.preview(lobby: IPLobby(now: now, tables: []))
             table.creating = true
-            table.chooseSeats(mode == "ip-create" ? 4 : 2)
+            table.chooseSeats(mode == "ip-create-2" ? 2 : 4)
+            if mode == "ip-create-50" { table.chooseAnte(50) }
             return table
         case "ip-leaving":
             // 일어나기를 보냈지만 서버가 아직 확인 못 함 (다시 시도 중)
@@ -309,7 +310,7 @@ enum Snapshot {
             return table
         default: break
         }
-        let t: TimeInterval = switch mode {
+        let t: TimeInterval = switch mode.replacingOccurrences(of: "-100", with: "").replacingOccurrences(of: "-50", with: "") {
         case "ip-ante": 1.6
         case "ip-anted": 2.8
         case "ip-deal": 4.1
@@ -320,7 +321,9 @@ enum Snapshot {
         case "ip-result": 22.0
         default: 10.4 // ip-wait: 판 도중에 앉음 / ip-help
         }
-        let scene = pokerScene(me: me, cs: cs, t: t, now: now, waiting: mode == "ip-wait")
+        // -50 · -100 접미사: 그 앤티의 테이블 (ip-ante-50 등). 같은 시간표에 칩 단위만 달라진다
+        let ante: Int64 = mode.hasSuffix("-100") ? 100 : mode.hasSuffix("-50") ? 50 : 10
+        let scene = pokerScene(me: me, cs: cs, t: t, now: now, waiting: mode == "ip-wait", ante: ante)
         table.preview(state: scene.state, flights: scene.flights, actions: scene.actions, latestAction: scene.latest,
                       raising: mode == "ip-raise" ? 60 : nil)
         return table
@@ -328,7 +331,7 @@ enum Snapshot {
 
     /// 시안 한 판의 시간표 (앤티 단계 시작 = 0초): 앤티는 민지 0.2 · 도윤 0.4 · 철수 1.2 · 나 2.4, 딜 3.0(4초), 베팅 7.0부터
     /// 철수 베팅 30(9.6) · 민지 콜(11.4) · 도윤 폴드(13.0) · 나 콜(17.4), 공개 18.2, 다음 판 24.2
-    private static func pokerScene(me: Player, cs: UUID, t: TimeInterval, now: Date, waiting: Bool = false)
+    private static func pokerScene(me: Player, cs: UUID, t: TimeInterval, now: Date, waiting: Bool = false, ante: Int64 = 10)
         -> (state: IPState, flights: [IndianPokerTable.ChipFlight], actions: [Int: IndianPokerTable.SeenAction], latest: Int?) {
         let start = now.addingTimeInterval(-t)
         func at(_ s: TimeInterval) -> Date { start.addingTimeInterval(s) }
@@ -346,50 +349,50 @@ enum Snapshot {
         var actions: [Int: IndianPokerTable.SeenAction] = [:]
         var latest: (Int, TimeInterval)?
         for n in [1, 2, 3, 4] where !(waiting && n == 4) {
-            flights.append(.init(kind: .ante, seat: n, at: at(anteAt[n] ?? 0), chips: 10))
+            flights.append(.init(kind: .ante, seat: n, at: at(anteAt[n] ?? 0), chips: ante))
         }
         for a in acts where !(waiting && a.seat == 4) {
             for k in 0..<a.chips {
-                flights.append(.init(kind: .bet, seat: a.seat, at: at(a.at + Double(k) * IndianPokerTable.chipGap), chips: 10))
+                flights.append(.init(kind: .bet, seat: a.seat, at: at(a.at + Double(k) * IndianPokerTable.chipGap), chips: ante))
             }
             if a.at <= t {
-                let amount: Int64 = a.action == .fold ? 0 : 30
+                let amount: Int64 = a.action == .fold ? 0 : 3 * ante
                 actions[a.seat] = .init(action: a.action, amount: amount, allIn: false, at: at(a.at))
                 latest = (a.seat, a.at)
             }
         }
         if phase == .done {
             for k in 0..<13 {
-                flights.append(.init(kind: .payout, seat: 4, at: at(settledAt + IndianPokerTable.payDelay + Double(k) * IndianPokerTable.chipGap), chips: 10))
+                flights.append(.init(kind: .payout, seat: 4, at: at(settledAt + IndianPokerTable.payDelay + Double(k) * IndianPokerTable.chipGap), chips: ante))
             }
         }
 
         func acted(_ n: Int) -> Act? { acts.first { $0.seat == n && $0.at <= t } }
         let seats: [IPSeat] = inHand.map { n in
             let a = acted(n)
-            let put: Int64 = 10 + Int64((a?.chips ?? 0) * 10)
-            let bet: Int64 = Int64((a?.chips ?? 0) * 10)
+            let put: Int64 = ante + Int64(a?.chips ?? 0) * ante
+            let bet: Int64 = Int64(a?.chips ?? 0) * ante
             let revealed = phase == .done
-            let payout: Int64? = revealed ? (n == 4 ? 130 : 0) : nil
+            let payout: Int64? = revealed ? (n == 4 ? 13 * ante : 0) : nil
             let wallet: Int64? = n == 1 ? 800 : n == 4 ? 1_240 - put + (payout ?? 0) : nil
             return IPSeat(seat: n, playerId: n == 1 ? cs : n == 4 ? me.id : nil, name: names[n]!, chips: wallet, put: put, bet: bet,
                           folded: a?.action == .fold, lastAction: a?.action,
-                          lastAmount: a.map { $0.action == .fold ? 0 : 30 },
+                          lastAmount: a.map { $0.action == .fold ? 0 : 3 * ante },
                           card: phase == .ante ? nil : (n == 4 && !revealed ? nil : cards[n]),
                           payout: payout, net: payout.map { $0 - put })
         }
         let turn = acts.first { $0.at > t }
         let myAnted = !waiting && (anteAt[4] ?? 99) <= t
         let pot = seats.reduce(Int64(0)) { $0 + $1.put }
-        let current: Int64 = t >= 9.6 ? 30 : 0
+        let current: Int64 = t >= 9.6 ? 3 * ante : 0
         let hand = IPHand(id: 7, handNo: 7, phase: phase, firstSeat: 1, turnSeat: phase == .betting ? turn?.seat : nil, turnNo: 4,
                           turnStartedAt: phase == .betting ? at(turn?.from ?? 7.0) : nil,
                           turnDeadline: phase == .betting ? at((turn?.from ?? 7.0) + 20) : nil,
-                          currentBet: current, minRaise: current > 0 ? 30 : 10, pot: pot, startedAt: start,
+                          currentBet: current, minRaise: current > 0 ? 3 * ante : ante, pot: pot, startedAt: start,
                           anteDeadline: at(10), dealtAt: phase == .ante ? nil : at(3.0), suit: .h,
                           settledAt: phase == .done ? at(settledAt) : nil, nextAt: phase == .done ? at(endAt) : nil)
         let members = [IPMember(seat: 1, playerId: cs, name: "철수"), IPMember(seat: 4, playerId: me.id, name: "지우")]
-        let state = IPState(now: now, table: IPTable(id: 1, capacity: 4),
+        let state = IPState(now: now, table: IPTable(id: 1, capacity: 4, ante: ante),
                             me: IPMe(member: true, seat: 4, handSeat: myAnted ? 4 : nil), members: members, hand: hand, seats: seats)
         return (state, flights, actions, latest?.0)
     }

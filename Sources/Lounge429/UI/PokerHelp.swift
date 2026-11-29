@@ -24,7 +24,7 @@ struct PokerHelp: View {
                     Text("상대 카드를 보고 베팅해요").font(Fonts.small()).foregroundStyle(Theme.muted)
                 }
             }
-            row("판마다 앤티 10칩을 직접 내요") {
+            row("판마다 테이블 앤티를 직접 내요") {
                 Text("10초 안에 안 내면 자리에서 일어나요. 모두 내면 바로 딜.")
                     .font(Fonts.small()).foregroundStyle(Theme.muted)
             }

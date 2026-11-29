@@ -44,7 +44,7 @@ struct IndianPokerView: View {
     // MARK: - 위 줄
 
     private var walletChips: Int64 { table.mySeat?.chips ?? Int64(chips) }
-    private var broke: Bool { !table.seated && chips < Int(IndianPoker.ante) }
+    private var broke: Bool { !table.seated && chips < IndianPoker.anteRange.lowerBound }
 
     private var topBar: some View {
         HStack(spacing: 8) {
@@ -110,16 +110,16 @@ struct IndianPokerView: View {
             notice(title: "자리에서 빠졌어요",
                    text: reason == .noAnte ? "10초 안에 앤티를 안 내서 일어났어요"
                        : reason == .away ? "두 판 연속 시간이 지나 자동으로 일어났어요. 낸 칩은 판돈에 남았어요."
-                       : "앤티 10칩이 없어서 일어났어요.")
+                       : "앤티 낼 칩이 모자라서 일어났어요.")
         }
         if broke {
             notice(title: "칩이 부족해요",
-                   text: "앤티 10칩이 있어야 앉을 수 있어요. 지금 \(chips)칩이에요. 라운지에서 오늘의 칩을 받아 오세요.")
+                   text: "앤티 \(IndianPoker.anteRange.lowerBound)칩이 있어야 앉을 수 있어요. 지금 \(chips)칩이에요. 라운지에서 오늘의 칩을 받아 오세요.")
         }
         HStack {
             Text("열린 테이블").font(Fonts.bold())
             Spacer()
-            Text("앤티 10칩 · 카드 1~10").font(Fonts.small()).foregroundStyle(Theme.muted)
+            Text("카드 1~10").font(Fonts.small()).foregroundStyle(Theme.muted)
         }
         if tables.isEmpty {
             emptyLobby
@@ -134,7 +134,7 @@ struct IndianPokerView: View {
         if let m = table.message {
             Text(m).font(Fonts.small()).foregroundStyle(Theme.neon).frame(maxWidth: .infinity, alignment: .leading)
         }
-        note("판마다 앤티 10칩을 직접 내요. 10초 안에 안 내면 자리에서 일어나요.")
+        note("판마다 테이블 앤티를 직접 내요. 10초 안에 안 내면 자리에서 일어나요.")
     }
 
     private func notice(title: String, text: String, color: Color = Theme.neon) -> some View {
@@ -149,7 +149,8 @@ struct IndianPokerView: View {
     }
 
     private func lobbyRow(_ t: IPLobby.Table) -> some View {
-        HStack(spacing: 10) {
+        let afford = Int64(chips) >= t.ante
+        return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(t.names.first ?? "누군가")의 테이블").font(Fonts.bold()).lineLimit(1)
                 HStack(spacing: 6) {
@@ -163,14 +164,15 @@ struct IndianPokerView: View {
                         }
                     }
                     Text("\(t.humans)/\(t.capacity)").font(Fonts.bold()).foregroundStyle(t.full ? Theme.muted : Theme.gold)
+                    Text("앤티 \(t.ante.formatted(.number))").font(Fonts.bold()).foregroundStyle(afford ? Theme.cream : Theme.neon)
                     Text(t.handNo == nil ? "곧 시작" : "판 진행 중").font(Fonts.small())
                         .foregroundStyle(t.handNo == nil ? Theme.cyan : Theme.muted)
                 }
             }
             Spacer(minLength: 0)
-            let open = !t.full && !broke
+            let open = !t.full && afford
             Button { Task { await table.join(t.id) } } label: {
-                Text(t.full ? "만석" : "입장").font(Fonts.bold())
+                Text(t.full ? "만석" : afford ? "입장" : "칩 부족").font(Fonts.bold())
                     .foregroundStyle(open ? Theme.bg : Theme.muted)
                     .frame(width: 64, height: 44)
                     .pixelBox(fill: open ? Theme.gold : Theme.panel, border: open ? Theme.goldDark : Theme.line)
@@ -223,7 +225,7 @@ struct IndianPokerView: View {
     private var brokeCreateBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("새 테이블 만들기").font(Fonts.bold()).foregroundStyle(Theme.muted)
-            Text("칩이 부족해요 · 앤티 10칩 필요").font(Fonts.bold()).foregroundStyle(Theme.muted)
+            Text("칩이 부족해요 · 앤티 \(IndianPoker.anteRange.lowerBound)칩 필요").font(Fonts.bold()).foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .pixelBox()
         }
@@ -264,6 +266,26 @@ struct IndianPokerView: View {
                         }
                     }
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("앤티").font(Fonts.body())
+                    HStack(spacing: 6) {
+                        ForEach(IndianPoker.antePresets, id: \.self) { n in
+                            let on = table.ante == n
+                            let afford = chips >= n
+                            Button { table.chooseAnte(n) } label: {
+                                Text("\(n)").font(Fonts.bold()).foregroundStyle(on ? Theme.gold : Theme.cream)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .pixelBox(fill: on ? Theme.goldBg : Theme.panel, border: on ? Theme.gold : Theme.line)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(table.busy || table.joinPending || !afford)
+                            .opacity(afford ? 1 : 0.4)
+                            .accessibilityLabel("앤티 \(n)칩")
+                        }
+                    }
+                    Text("판마다 \(table.ante)칩을 내요 · 최대 \(IndianPoker.anteRange.upperBound)")
+                        .font(Fonts.small()).foregroundStyle(Theme.muted)
+                }
                 HStack(spacing: 8) {
                     ForEach(0..<table.maxSeats, id: \.self) { i in seatPreview(mine: i == 0) }
                 }
@@ -285,8 +307,9 @@ struct IndianPokerView: View {
             if let m = table.message {
                 Text(m).font(Fonts.small()).foregroundStyle(Theme.neon).frame(maxWidth: .infinity, alignment: .leading)
             }
-            note("판마다 앤티 10칩을 직접 내요. 10초 안에 안 내면 자리에서 일어나요.")
+            note("판마다 앤티를 직접 내요. 10초 안에 안 내면 자리에서 일어나요.")
         }
+        .onAppear { table.fitAnte(chips: Int64(chips)) }
     }
 
     /// 만들기 미리보기 칸 64×72: 나(골드 실선) / 봇(흐린 점선)
