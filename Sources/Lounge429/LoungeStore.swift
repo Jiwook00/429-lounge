@@ -3,6 +3,7 @@ import Foundation
 import LoungeCore
 import LoungeNet
 import Observation
+import ServiceManagement
 
 @MainActor @Observable
 final class LoungeStore {
@@ -420,6 +421,22 @@ final class LoungeStore {
                 if Task.isCancelled { return }
             }
             jackpotFlash = false
+        }
+    }
+
+    /// 로그인할 때 자동 실행 켬/끔. 시스템 설정에서 바꿔도 따라가도록 상태는 늘 시스템에서 읽는다
+    private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+
+    func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+        } catch {
+            showToast("자동 실행을 바꾸지 못했어요")
+        }
+        launchAtLogin = service.status == .enabled
+        if service.status == .requiresApproval {
+            showToast("시스템 설정 > 일반 > 로그인 항목에서 429 Lounge를 허용해 주세요")
         }
     }
 

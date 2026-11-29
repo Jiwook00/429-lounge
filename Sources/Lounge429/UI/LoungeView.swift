@@ -71,6 +71,8 @@ struct LoungeView: View {
     /// 잭팟 시스템 알림 켬/끔
     var notify = false
     var onNotify: () -> Void = {}
+    var launchAtLogin = false
+    var onLaunchAtLogin: () -> Void = {}
     var onRefresh: () -> Void = {}
     var onQuit: () -> Void = {}
 
@@ -125,6 +127,7 @@ struct LoungeView: View {
                 }
                 .padding(10)
                 .pixelBox(fill: Theme.panel, border: Theme.line)
+                settingRow("맥 로그인 시 자동 실행", enabled: launchAtLogin, action: onLaunchAtLogin)
                 settingRow("다른 회원의 잭팟 알림", enabled: notify, action: onNotify)
                     .disabled(!online)
                 if online, let name {

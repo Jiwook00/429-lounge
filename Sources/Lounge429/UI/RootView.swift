@@ -152,6 +152,8 @@ struct RootView: View {
                     onWall: { go(.wall(PixelWall(store: store))) },
                     notify: store.notify,
                     onNotify: { Task { await store.toggleNotify() } },
+                    launchAtLogin: store.launchAtLogin,
+                    onLaunchAtLogin: { store.toggleLaunchAtLogin() },
                     onRefresh: { Task { await store.refresh() } },
                     onQuit: { NSApp.terminate(nil) }
                 )
