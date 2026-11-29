@@ -11,6 +11,8 @@ struct IndianPokerView: View {
     var onBack: () -> Void = {}
     /// 스냅샷용: 규칙 카드를 펼친 상태로
     var showHelp = false
+    /// 로비·만들기 화면의 ? 설명 카드 (테이블 화면은 PokerTableScreen이 따로 가짐)
+    @State private var help = false
 
     var body: some View {
         Group {
@@ -35,6 +37,13 @@ struct IndianPokerView: View {
                     .padding(14)
                     .frame(width: LoungeView.width)
                     .background(Theme.bg)
+                    .overlay(alignment: .top) {
+                        if help || showHelp {
+                            PokerHelp { help = false }
+                                .padding(.top, 44)
+                                .padding(.horizontal, 14)
+                        }
+                    }
                 }
             }
         }
@@ -69,6 +78,15 @@ struct IndianPokerView: View {
                 pill("TABLE · \(s.members.count)/\(s.table.capacity)", color: Theme.cyan, dot: true)
             } else {
                 pill(chips.formatted(.number), color: broke ? Theme.neon : Theme.gold, dot: true)
+            }
+            if !table.seated {
+                Button { help.toggle() } label: {
+                    Text("?").font(Fonts.bold()).foregroundStyle(help ? Theme.bg : Theme.gold)
+                        .frame(width: 20, height: 20)
+                        .pixelBox(fill: help ? Theme.gold : Theme.goldBg, border: Theme.gold)
+                }
+                .buttonStyle(.plain)
+                .help("인디언 포커 방법")
             }
         }
     }
