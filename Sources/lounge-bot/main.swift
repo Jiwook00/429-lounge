@@ -3,7 +3,7 @@
 // --blackjack: 룰렛 대신 블랙잭 테이블에 앉는다 (판마다 걸고, 간단한 기본 전략으로 친다)
 // --plinko: 429 드롭에 공을 계속 떨어뜨린다 (무작위 레인·파워, 잔액 부족이면 쉬었다 다시)
 // --wall: 라운지 벽화에 2~5초마다 한 칸씩 칠한다 (버킷이 비면 429를 받고 기다림)
-// --poker [--bots N]: 인디언 포커. 자리 있는 테이블에 앉고, 없으면 봇 N명(기본 2)과 새 테이블.
+// --poker [--bots N] [--ante A]: 인디언 포커. 자리 있는 테이블에 앉고, 없으면 봇 N명(기본 2)·앤티 A(10~100, 기본 10)로 새 테이블.
 //                    1초마다 tick, 내 차례면 1~3초 고민하다 상대 카드만 보고 친다. 가끔 생각에 잠겨 시간 초과
 import Foundation
 import LoungeNet
@@ -161,6 +161,7 @@ func playBlackjack(me: Player) async throws -> Never {
 /// 인디언 포커: 앉을 테이블을 찾고, 판마다 상대 카드만 보고 친다. 자리에서 빠지면(잔액·앤티를 안 냄) 로비로 돌아간다
 func playPoker(me: Player) async throws -> Never {
     let bots = Int(arg("--bots", default: "2")) ?? 2
+    let ante = IndianPoker.clampAnte(Int(arg("--ante", default: "10")) ?? 10)
     var table: Int64?
     var reported: Int64?
     var acted: String?
@@ -175,8 +176,8 @@ func playPoker(me: Player) async throws -> Never {
                     table = try await client.ipJoin(table: open.id).table.id
                     log("🪑 테이블 #\(open.id) 입장 (\(open.humans + 1)/\(open.capacity))")
                 } else {
-                    table = try await client.ipCreate(bots: bots).table.id
-                    log("🪑 테이블 #\(table!) 만듦 · 봇 \(bots)명")
+                    table = try await client.ipCreate(bots: bots, ante: ante).table.id
+                    log("🪑 테이블 #\(table!) 만듦 · 봇 \(bots)명 · 앤티 \(ante)")
                 }
             } catch {
                 log("⚠️ \(error.localizedDescription)")
@@ -198,7 +199,7 @@ func playPoker(me: Player) async throws -> Never {
             try await Task.sleep(for: .seconds(Double.random(in: 0.5...2.5)))
             do {
                 let after = try await client.ipAnte(table: t, hand: h.id)
-                if let why = after.rejected { log("⚠️ 앤티 거절: \(why)") } else { log("🪙 앤티 \(IndianPoker.ante)") }
+                if let why = after.rejected { log("⚠️ 앤티 거절: \(why)") } else { log("🪙 앤티 \(s.table.ante)") }
             } catch {
                 log("⚠️ 앤티: \(error.localizedDescription)")
             }

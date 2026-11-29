@@ -4,8 +4,17 @@ import Foundation
 
 /// 인디언 포커 규칙 상수. 판단과 검사는 서버가 하고, 앱은 버튼을 켜고 끄는 데만 쓴다
 public enum IndianPoker {
-    /// 판마다 직접 내는 칩 = 첫 베팅 최소
+    /// 기본 앤티(10칩). 테이블마다 다르다: 실제 값은 `IPTable.ante`, 앤티는 첫 베팅 최소이기도 하다
     public static let ante: Int64 = 10
+    /// 테이블을 만들 때 고르는 앤티 (서버는 10~100만 검사한다 — 상한 100, ADR-0025)
+    public static let antePresets: [Int] = [10, 20, 50, 100]
+    public static let anteRange = 10...100
+    /// 서버 ip_create에 보낼 수 있는 앤티로 (프리셋이 아니어도 범위 안으로)
+    public static func clampAnte(_ ante: Int) -> Int { min(max(ante, anteRange.lowerBound), anteRange.upperBound) }
+    /// 가진 칩으로 낼 수 있는 가장 큰 프리셋 (없으면 nil → 앉을 수 없음)
+    public static func affordableAnte(chips: Int64, preferred: Int) -> Int? {
+        antePresets.last { $0 <= preferred && Int64($0) <= chips }
+    }
     /// 앤티 단계 최대 길이. 앉은 사람이 모두 내면 더 일찍 끝나고, 마감에 안 낸 사람은 자리에서 일어난다
     public static let anteSeconds: TimeInterval = 10
     /// 앤티가 끝나고(`dealtAt`) 카드 비행 → 상대 카드 뒤집기 → 보기까지. 첫 차례는 이 뒤에 시작한다
@@ -137,17 +146,29 @@ public struct IPTable: Decodable, Sendable, Equatable {
     public let id: Int64
     /// 사람 + 봇 자리 수 (2~4)
     public let capacity: Int
+    /// 이 테이블의 앤티 (10~100). 옛 서버 응답엔 없어 10
+    public let ante: Int64
     public let status: Status
     public let closedAt: Date?
 
     enum CodingKeys: String, CodingKey {
-        case id, capacity, status
+        case id, capacity, ante, status
         case closedAt = "closed_at"
     }
 
-    public init(id: Int64, capacity: Int, status: Status = .open, closedAt: Date? = nil) {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        capacity = try c.decode(Int.self, forKey: .capacity)
+        ante = try c.decodeIfPresent(Int64.self, forKey: .ante) ?? IndianPoker.ante
+        status = try c.decode(Status.self, forKey: .status)
+        closedAt = try c.decodeIfPresent(Date.self, forKey: .closedAt)
+    }
+
+    public init(id: Int64, capacity: Int, ante: Int64 = IndianPoker.ante, status: Status = .open, closedAt: Date? = nil) {
         self.id = id
         self.capacity = capacity
+        self.ante = ante
         self.status = status
         self.closedAt = closedAt
     }
@@ -336,6 +357,8 @@ public struct IPLobby: Decodable, Sendable, Equatable {
     public struct Table: Decodable, Sendable, Equatable, Identifiable {
         public let id: Int64
         public let capacity: Int
+        /// 이 테이블의 앤티 (옛 응답엔 없어 10)
+        public let ante: Int64
         /// 앉은 사람 수 (봇 제외). "2/4"의 2
         public let humans: Int
         /// 앉은 사람 이름 (자리 순)
@@ -345,13 +368,24 @@ public struct IPLobby: Decodable, Sendable, Equatable {
         public var full: Bool { humans >= capacity }
 
         enum CodingKeys: String, CodingKey {
-            case id, capacity, humans, names
+            case id, capacity, ante, humans, names
             case handNo = "hand_no"
         }
 
-        public init(id: Int64, capacity: Int, humans: Int, names: [String], handNo: Int? = nil) {
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(Int64.self, forKey: .id)
+            capacity = try c.decode(Int.self, forKey: .capacity)
+            ante = try c.decodeIfPresent(Int64.self, forKey: .ante) ?? IndianPoker.ante
+            humans = try c.decode(Int.self, forKey: .humans)
+            names = try c.decode([String].self, forKey: .names)
+            handNo = try c.decodeIfPresent(Int.self, forKey: .handNo)
+        }
+
+        public init(id: Int64, capacity: Int, ante: Int64 = IndianPoker.ante, humans: Int, names: [String], handNo: Int? = nil) {
             self.id = id
             self.capacity = capacity
+            self.ante = ante
             self.humans = humans
             self.names = names
             self.handNo = handNo
@@ -392,8 +426,8 @@ public struct IPPots: Sendable, Equatable {
 }
 
 extension IPState {
-    /// 이번 판 앤티 합 (자리마다 10)
-    public var anteTotal: Int64 { Int64(seats.count) * IndianPoker.ante }
+    /// 이번 판 앤티 합 (자리마다 테이블 앤티)
+    public var anteTotal: Int64 { Int64(seats.count) * table.ante }
 
     /// 접지 않은 올인 자리보다 더 낸 칩이 있으면 메인/사이드로 나눈다. 없으면 nil (판돈 한 줄)
     public var pots: IPPots? {

@@ -70,6 +70,9 @@ struct PokerTableScreen: View {
     private var seats: [IPSeat] { table.seats }
     private var mine: IPSeat? { table.mySeat }
     private var capacity: Int { max(2, state?.table.capacity ?? 4) }
+    /// 이 테이블의 앤티. 칩 탑 한 개 = 앤티 (앤티 10이면 지금처럼 10칩, 100이면 100칩)
+    private var ante: Int64 { max(1, state?.table.ante ?? IndianPoker.ante) }
+    private func units(_ chips: Int64, cap: Int) -> Int { Int(min(Int64(cap), (chips + ante - 1) / ante)) }
     private func isMe(_ seat: IPSeat) -> Bool { seat.playerId != nil && seat.playerId == table.myID }
 
     private enum Stage: Int { case ante, deal, bet, reveal }
@@ -213,6 +216,8 @@ struct PokerTableScreen: View {
             Spacer()
             Text("인디언 포커").font(Fonts.bold()).foregroundStyle(Theme.neon).glow(Theme.neon)
             Spacer()
+            Text("앤티 \(ante.formatted(.number))").font(Fonts.small()).foregroundStyle(Theme.gold)
+                .accessibilityLabel("앤티 \(ante)칩")
             HStack(spacing: 4) {
                 Rectangle().fill(Theme.green).frame(width: 6, height: 6)
                 Text("TABLE · \(state?.members.count ?? 1)/\(capacity)").font(Fonts.small())
@@ -286,7 +291,7 @@ struct PokerTableScreen: View {
 
     // MARK: - 딜러 컷
 
-    private func potUnits(_ now: Date) -> Int { Int(min(30, (table.potChips(at: now, instant: reduceMotion) + 9) / 10)) }
+    private func potUnits(_ now: Date) -> Int { units(table.potChips(at: now, instant: reduceMotion), cap: 30) }
 
     private func dealerContent(_ now: Date, focus: Bool) -> some View {
         let stage = stage(now)
@@ -301,7 +306,7 @@ struct PokerTableScreen: View {
                 GridView(grid: tower)
                     .offset(x: Self.potCenterX - CGFloat(tower.width), y: Self.potBottom - CGFloat(tower.height) * 2)
             }
-            if let side, let tower = BlackjackArt.chipTower(min(10, Int((side.amount + 9) / 10)), per: 5, side: true) {
+            if let side, let tower = BlackjackArt.chipTower(units(side.amount, cap: 10), per: 5, side: true) {
                 GridView(grid: tower)
                     .offset(x: 248, y: 40)
             }
@@ -479,9 +484,9 @@ struct PokerTableScreen: View {
         let cx = (p.x * 2).rounded(), cy = (p.y * 2).rounded()
         let received = table.receivedChips(seat: seat.seat, at: now)
         let put = table.putChips(seat: seat.seat, at: now)
-        if received > 0, let tower = BlackjackArt.chipTower(min(15, Int((received + 9) / 10)), per: 5) {
+        if received > 0, let tower = BlackjackArt.chipTower(units(received, cap: 15), per: 5) {
             GridView(grid: tower).offset(x: cx - CGFloat(tower.width), y: cy - CGFloat(tower.height) * 2)
-        } else if put > 0, let tower = BlackjackArt.chipTower(min(12, Int((put + 9) / 10)), per: 4) {
+        } else if put > 0, let tower = BlackjackArt.chipTower(units(put, cap: 12), per: 4) {
             GridView(grid: tower).offset(x: cx - CGFloat(tower.width), y: cy - CGFloat(tower.height) * 2)
             Text(put.formatted(.number)).font(Fonts.mono()).foregroundStyle(Theme.gold)
                 .padding(.horizontal, 2).background(Theme.outline)
@@ -631,7 +636,7 @@ struct PokerTableScreen: View {
     /// 앤티 팝업: 블랙잭 베팅 팝업 자리, 꼬리는 내 자리로
     private func antePopup(_ now: Date) -> some View {
         let left = hand?.anteDeadline.map { max(1, Int(max(0, table.local($0).timeIntervalSince(now)).rounded(.up))) } ?? 10
-        let afford = wallet(now) >= IndianPoker.ante
+        let afford = wallet(now) >= ante
         return PopupBubble {
             VStack(spacing: 8) {
                 HStack {
@@ -639,13 +644,13 @@ struct PokerTableScreen: View {
                     Spacer()
                     Text("\(left)").font(Fonts.mono()).foregroundStyle(Theme.neon)
                 }
-                Text("앤티 10칩을 내면 이번 판에 앉아요. 안 내면 자리에서 일어나요.")
+                Text("앤티 \(ante.formatted(.number))칩을 내면 이번 판에 앉아요. 안 내면 자리에서 일어나요.")
                     .font(Fonts.small()).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
                     Button { Task { await table.ante() } } label: {
-                        Text("앤티 10 내기").font(Fonts.bold()).foregroundStyle(Theme.cream)
+                        Text("앤티 \(ante.formatted(.number)) 내기").font(Fonts.bold()).foregroundStyle(Theme.cream)
                             .frame(maxWidth: .infinity, minHeight: 32)
                             .pixelBox(fill: Theme.neon, border: Theme.neonDeep)
                             .glow(Theme.neon)

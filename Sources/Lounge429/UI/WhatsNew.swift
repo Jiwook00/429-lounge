@@ -12,6 +12,12 @@ enum WhatsNew {
 
     /// 새 버전을 낼 때 여기에 한 줄 더한다 (회원에게 알릴 게 없으면 안 더해도 된다). 카피 톤은 DESIGN.md §11
     static let notes: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.0",
+                    lines: [
+                        "인디언 포커: 테이블을 만들 때 앤티를 고를 수 있어요 (10 · 20 · 50 · 100)",
+                        "로비에서 테이블마다 앤티를 볼 수 있어요",
+                    ],
+                    game: WhatsNew.Game.poker.rawValue),
         ReleaseNote(version: "0.17.0",
                     lines: [
                         "인디언 포커가 열렸어요: 내 카드만 나는 못 봐요",

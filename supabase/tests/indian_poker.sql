@@ -820,6 +820,58 @@ begin
   raise notice '시뮬 % 판, 봇 순수익 %, 사람 칩 % → %', hands, bot_net, total_before, total_after;
 end $$;
 
+-- ============ 테이블별 앤티 (ADR-0025) ============
+do $$
+declare a uuid; b uuid; poor uuid; r text; t bigint; st jsonb; lob jsonb; h ip_hands; before_a bigint; i int; bad int;
+begin
+  a := ipt.mk('앤티갑', 1000); b := ipt.mk('앤티을', 1000); poor := ipt.mk('앤티가난', 30);
+
+  perform ipt.as_(a);
+  begin perform public.ip_create(1, 5); r := 'ok'; exception when others then r := sqlerrm; end;
+  perform ipt.chk('앤티 5는 invalid_ante', r = 'invalid_ante', r);
+  begin perform public.ip_create(1, 101); r := 'ok'; exception when others then r := sqlerrm; end;
+  perform ipt.chk('앤티 101은 invalid_ante', r = 'invalid_ante', r);
+  perform ipt.as_(poor);
+  begin perform public.ip_create(1, 50); r := 'ok'; exception when others then r := sqlerrm; end;
+  perform ipt.chk('칩 30으로 앤티 50 테이블 만들기는 insufficient_chips', r = 'insufficient_chips', r);
+
+  perform ipt.as_(a);
+  t := (public.ip_create(2, 50) -> 'table' ->> 'id')::bigint;
+  perform ipt.chk('앤티 50 테이블이 만들어짐', (select ante from ip_tables where id = t) = 50);
+  h := ipt.hand(t);
+  perform ipt.chk('앤티 단계 min_raise = 앤티', h.min_raise = 50, h.min_raise::text);
+  perform ipt.chk('봇 앤티 = 50', (select bool_and(put = 50) from ip_hand_seats where hand_id = h.id and player_id is null));
+  st := public.ip_state(t, a);
+  perform ipt.chk('ip_state.table.ante = 50', (st -> 'table' ->> 'ante')::int = 50);
+  lob := public.ip_lobby();
+  perform ipt.chk('ip_lobby 줄에 ante = 50',
+    (select (x ->> 'ante')::int from jsonb_array_elements(lob -> 'tables') x where (x ->> 'id')::bigint = t) = 50);
+
+  perform ipt.chk('칩 30은 앤티 50 테이블 입장 insufficient_chips', ipt.join_(poor, t) = 'insufficient_chips');
+  before_a := ipt.chips(a);
+  perform ipt.chk('앤티를 내면 50칩 빠짐', ipt.ante(a, t) = 'ok' and ipt.chips(a) = before_a - 50);
+  perform ipt.chk('판돈 = 50 × 자리 수 후보(내 50 + 봇 앤티 50×2)',
+    (select sum(put) from ip_hand_seats where hand_id = h.id) = 150);
+  h := ipt.hand(t);
+  perform ipt.chk('딜 완료(betting)', h.phase = 'betting', h.phase);
+
+  -- 앤티 100 테이블: 판을 끝까지 돌려 지급 합 = 판돈, 봇 베팅 폭이 앤티 배수
+  perform ipt.as_(b);
+  t := (public.ip_create(3, 100) -> 'table' ->> 'id')::bigint;
+  for i in 1..6 loop
+    perform ipt.finish(t);
+    h := ipt.hand(t);
+    exit when h.phase <> 'done';
+    perform ipt.chk('앤티 100 ' || i || '판: 지급 합 = 판돈',
+      (select coalesce(sum(payout), 0) = coalesce(sum(put), 0) from ip_hand_seats where hand_id = h.id));
+    if i < 6 then perform ipt.next_hand(t); end if;
+  end loop;
+  select count(*) into bad from ip_hand_seats s join ip_hands hh on hh.id = s.hand_id
+  where hh.table_id = t and s.put % 100 <> 0 and not s.all_in and s.player_id is null;
+  perform ipt.chk('앤티 100: 봇이 낸 칩은 모두 100의 배수', bad = 0, bad || '자리');
+  perform ipt.chk('앤티 100: min_raise 시작 = 100', (select bool_and(min_raise >= 100) from ip_hands where table_id = t));
+end $$;
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from ipt.t_log order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from ipt.t_log;
 rollback;
