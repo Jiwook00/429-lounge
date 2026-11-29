@@ -231,7 +231,7 @@ struct SlotView: View {
         let rows: [[(SlotSymbol, Int, String)]] = [
             [(.s429, 3, "×429"), (.seven, 3, "×50"), (.bar, 3, "×20")],
             [(.bell, 3, "×10"), (.cherry, 3, "×5"), (.cherry, 2, "×3")],
-            [(.s429, 2, "×3"), (.s429, 1, vip ? "×1 본전" : "×1.8"), (.err500, 0, "리스핀")],
+            [(.s429, 2, "×3"), (.s429, 1, "×1.8"), (.err500, 0, "리스핀")],
         ]
         return Grid(horizontalSpacing: 4, verticalSpacing: 6) {
             ForEach(0..<rows.count, id: \.self) { r in
