@@ -35,8 +35,6 @@ public enum LoungeError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .server("betting_closed"): "베팅이 마감됐어요"
-        case .server("minority_closed"): "이번 판은 마감됐어요"
-        case .server("already_picked"): "이번 판엔 이미 골랐어요"
         case .server("not_named"): "이름부터 정해 주세요"
         case .server("already_bet"): "이번 판엔 이미 걸었어요"
         case .server("insufficient_chips"): "칩이 부족해요"
@@ -53,6 +51,18 @@ public enum LoungeError: LocalizedError {
         case .server("invalid_spot"): "걸 수 없는 칸이에요"
         case .server("game_retired"): "홀짝은 문을 닫았어요 · 룰렛으로"
         case .server("invalid_pixel"): "칠할 수 없는 칸이에요"
+        case .server("already_at_table"): "다른 테이블에 앉아 있어요"
+        case .server("table_closed"): "닫힌 테이블이에요"
+        case .server("no_table"): "없는 테이블이에요"
+        case .server("invalid_bots"): "봇은 1~3명이에요"
+        case .server("cannot_check"): "누가 걸어서 체크할 수 없어요"
+        case .server("cannot_bet"): "이미 걸려 있어요 · 레이즈로"
+        case .server("cannot_raise"): "아직 아무도 안 걸었어요 · 베팅으로"
+        case .server("nothing_to_call"): "콜할 칩이 없어요"
+        case .server("raise_too_small"): "직전에 올린 만큼은 올려야 해요"
+        case .server("invalid_action"): "할 수 없는 행동이에요"
+        case .server("stale_turn"): "이미 지나간 차례예요"
+        case .server("not_started"): "카드를 나눠 주는 중이에요"
         case .server(let m): m
         }
     }
@@ -149,20 +159,6 @@ public final class LoungeClient: Sendable {
         return rows.first?.rank
     }
 
-    /// 소수결: 지난 판 정산 + 지금 판 열기 + 상태 (ADR-0013)
-    public func minorityTick() async throws -> MinorityState {
-        try await supabase.rpc("minority_tick").execute().value
-    }
-
-    /// 소수결: 열린 판의 참가비를 걸고 고르기 (0 / 1)
-    public func minorityPick(_ choice: Int) async throws -> MinorityState {
-        do {
-            return try await supabase.rpc("minority_pick", params: ["p_choice": choice]).execute().value
-        } catch {
-            throw LoungeError.wrap(error)
-        }
-    }
-
     // MARK: - 블랙잭 (ADR-0014)
 
     /// 밀린 단계를 진행하고 지금 판 전부를 받는다
@@ -209,6 +205,74 @@ public final class LoungeClient: Sendable {
         changes(channel: "bj:\(room)", tables: ["bj_rounds", "bj_seats"], room: room)
     }
 
+    // MARK: - 인디언 포커 (ADR-0023)
+
+    /// 열린 테이블 목록과 내가 앉은 테이블. 아무도 안 보던 테이블도 이때 따라잡아 닫힌다
+    public func ipLobby() async throws -> IPLobby {
+        do {
+            return try await supabase.rpc("ip_lobby").execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 테이블을 만들고 앉는다 (나 + 봇 1~3명). 첫 판이 바로 시작된다
+    public func ipCreate(bots: Int) async throws -> IPState {
+        do {
+            return try await supabase.rpc("ip_create", params: ["p_bots": bots]).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 열린 테이블에 앉는다. 다음 판부터 봇 자리를 차지한다
+    public func ipJoin(table: Int64) async throws -> IPState {
+        do {
+            return try await supabase.rpc("ip_join", params: ["p_table": table]).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 일어난다. 진행 중인 판이면 폴드 (낸 칩은 판돈에 남음)
+    public func ipLeave(table: Int64) async throws -> IPState {
+        do {
+            return try await supabase.rpc("ip_leave", params: ["p_table": table]).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 마감이 지난 일(앤티 마감, 시간 초과 폴드, 봇 행동, 다음 판)을 처리하고 테이블 전부를 받는다.
+    /// 앤티 마감까지 앤티를 안 내면 자리에서 빠진다(`me.leftReason == .noAnte`)
+    public func ipTick(table: Int64) async throws -> IPState {
+        do {
+            return try await supabase.rpc("ip_tick", params: ["p_table": table]).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 이번 판 앤티 10칩 (ADR-0024). hand는 보고 있는 앤티 단계 판의 `hand.id`.
+    /// 안 되면 던지지 않고 `rejected`(`not_ante_phase` · `stale_hand` · `already_anted` · `insufficient_chips`)가 붙은 최신 상태
+    public func ipAnte(table: Int64, hand: Int64) async throws -> IPState {
+        do {
+            return try await supabase.rpc("ip_ante", params: ["p_table": table, "p_hand": hand]).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 내 차례 행동. hand·turn은 보고 있는 상태의 `hand.id`·`hand.turnNo` (지난 차례로 늦게 도착하면 거절).
+    /// bet·raise의 amount는 지금 베팅 위로 더 올리는 칩 (잔액보다 크면 올인).
+    /// 행동이 안 되면 던지지 않고 `rejected`가 붙은 최신 상태를 돌려준다 (그 사이 정산된 시간 초과 등이 반영됨)
+    public func ipAction(table: Int64, hand: Int64, turn: Int, _ action: IPSeat.Action, amount: Int64? = nil) async throws -> IPState {
+        struct Params: Encodable { let p_table: Int64; let p_hand: Int64; let p_turn: Int; let p_action: String; let p_amount: Int64? }
+        let params = Params(p_table: table, p_hand: hand, p_turn: turn, p_action: action.rawValue, p_amount: amount)
+        do {
+            return try await supabase.rpc("ip_action", params: params).execute().value
+        } catch { throw LoungeError.wrap(error) }
+    }
+
+    /// 테이블이 바뀌었다는 신호 (테이블·자리·판). 받으면 ipTick으로 다시 읽는다
+    public func ipChanges(table: Int64) -> AsyncStream<Void> {
+        let tables = [("ip_tables", "id"), ("ip_members", "table_id"), ("ip_hands", "table_id"), ("ip_hand_seats", "table_id")]
+        return changes(channel: "ip:\(table)", tables: tables.map { ($0.0, $0.1, "\(table)") })
+    }
+
+    /// 로비 목록이 바뀌었다는 신호 (테이블이 열리고 닫힘, 사람이 앉고 일어남). 받으면 ipLobby로 다시 읽는다
+    public func ipLobbyChanges() -> AsyncStream<Void> {
+        changes(channel: "ip:lobby", tables: [("ip_tables", nil, nil), ("ip_members", nil, nil)])
+    }
+
     // MARK: - 미니 룰렛 (ADR-0015)
 
     /// 마감이 지난 판을 정산하고 지금 판 전부를 받는다
@@ -243,11 +307,22 @@ public final class LoungeClient: Sendable {
 
     /// 테이블들의 room_code 변경을 "바뀌었다" 신호 하나로. 재연결 뒤에도 한 번 보낸다 (놓친 변경이 있을 수 있어서)
     private func changes(channel name: String, tables: [String], room: String) -> AsyncStream<Void> {
+        changes(channel: name, tables: tables.map { ($0, "room_code", room) })
+    }
+
+    /// (테이블, 필터 열, 값) 변경을 "바뀌었다" 신호 하나로. 필터 열이 nil이면 테이블 전체
+    private func changes(channel name: String, tables: [(String, String?, String?)]) -> AsyncStream<Void> {
         let supabase = self.supabase
         return AsyncStream { continuation in
             let task = Task {
                 let channel = supabase.channel(name)
-                let streams = tables.map { channel.postgresChange(AnyAction.self, table: $0, filter: .eq("room_code", value: room)) }
+                let streams = tables.map { table, column, value in
+                    if let column, let value {
+                        channel.postgresChange(AnyAction.self, table: table, filter: .eq(column, value: value))
+                    } else {
+                        channel.postgresChange(AnyAction.self, table: table)
+                    }
+                }
                 let statuses = channel.statusChange
                 do {
                     try await channel.subscribeWithError()

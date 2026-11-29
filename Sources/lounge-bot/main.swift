@@ -3,6 +3,8 @@
 // --blackjack: 룰렛 대신 블랙잭 테이블에 앉는다 (판마다 걸고, 간단한 기본 전략으로 친다)
 // --plinko: 429 드롭에 공을 계속 떨어뜨린다 (무작위 레인·파워, 잔액 부족이면 쉬었다 다시)
 // --wall: 라운지 벽화에 2~5초마다 한 칸씩 칠한다 (버킷이 비면 429를 받고 기다림)
+// --poker [--bots N]: 인디언 포커. 자리 있는 테이블에 앉고, 없으면 봇 N명(기본 2)과 새 테이블.
+//                    1초마다 tick, 내 차례면 1~3초 고민하다 상대 카드만 보고 친다. 가끔 생각에 잠겨 시간 초과
 import Foundation
 import LoungeNet
 
@@ -23,16 +25,6 @@ func log(_ s: String) { print("[\(Date().formatted(clock))] \(s)") }
 do {
     let me = try await client.signIn(name: name)
     log("🤖 \(me.name) 착석 · ROOM \(room) · 칩 \(me.chips)")
-
-    // --minority 0|1: 지금 열린 소수결에 고른다
-    if let pick = Int(arg("--minority", default: "")) {
-        do {
-            let s = try await client.minorityPick(pick)
-            log("🗳 소수결 \(s.round?.question ?? "-") → \(pick == 0 ? s.round?.optionA ?? "" : s.round?.optionB ?? "") · 참가 \(s.round?.participants ?? 0)명")
-        } catch {
-            log("🗳 소수결 실패: \(error.localizedDescription)")
-        }
-    }
 
     // 라운지 접속: 룰렛 테이블을 보는 중, 코딩 중. --blink면 7초마다 보는 중을 껐다 켠다 (Presence 갱신 테스트)
     let blink = CommandLine.arguments.contains("--blink")
@@ -71,6 +63,12 @@ do {
         presence.place = .lounge // 옛 앱이 모르는 위치 값이라 라운지로
         await link.update(presence)
         try await dropPlinko()
+    }
+
+    if CommandLine.arguments.contains("--poker") {
+        presence.place = .lounge // 옛 앱이 모르는 위치 값이라 라운지로
+        await link.update(presence)
+        try await playPoker(me: me)
     }
 
     if CommandLine.arguments.contains("--blackjack") {
@@ -157,6 +155,89 @@ func playBlackjack(me: Player) async throws -> Never {
             continue
         }
         try await Task.sleep(for: .milliseconds(500))
+    }
+}
+
+/// 인디언 포커: 앉을 테이블을 찾고, 판마다 상대 카드만 보고 친다. 자리에서 빠지면(잔액·앤티를 안 냄) 로비로 돌아간다
+func playPoker(me: Player) async throws -> Never {
+    let bots = Int(arg("--bots", default: "2")) ?? 2
+    var table: Int64?
+    var reported: Int64?
+    var acted: String?
+    var anted: Int64?
+    while true {
+        guard let t = table else {
+            do {
+                let lobby = try await client.ipLobby()
+                if let mine = lobby.myTable {
+                    table = mine
+                } else if let open = lobby.tables.first(where: { !$0.full }) {
+                    table = try await client.ipJoin(table: open.id).table.id
+                    log("🪑 테이블 #\(open.id) 입장 (\(open.humans + 1)/\(open.capacity))")
+                } else {
+                    table = try await client.ipCreate(bots: bots).table.id
+                    log("🪑 테이블 #\(table!) 만듦 · 봇 \(bots)명")
+                }
+            } catch {
+                log("⚠️ \(error.localizedDescription)")
+                try await Task.sleep(for: .seconds(5))
+            }
+            continue
+        }
+
+        let s = try await client.ipTick(table: t)
+        if !s.me.member {
+            log("🚪 테이블 #\(t)에서 빠짐 (\(s.me.leftReason?.rawValue ?? s.table.status.rawValue))")
+            table = nil
+            try await Task.sleep(for: .seconds(3))
+            continue
+        }
+        // 판마다 앤티를 직접 낸다 (10초 안에 안 내면 일어난다, ADR-0024)
+        if let h = s.hand, s.needsMyAnte(at: s.now), anted != h.id {
+            anted = h.id
+            try await Task.sleep(for: .seconds(Double.random(in: 0.5...2.5)))
+            do {
+                let after = try await client.ipAnte(table: t, hand: h.id)
+                if let why = after.rejected { log("⚠️ 앤티 거절: \(why)") } else { log("🪙 앤티 \(IndianPoker.ante)") }
+            } catch {
+                log("⚠️ 앤티: \(error.localizedDescription)")
+            }
+            continue
+        }
+        if let h = s.hand, h.phase == .done, reported != h.id, let mine = s.mySeat {
+            reported = h.id
+            let cards = s.seats.map { "\($0.name)\($0.bot ? "🤖" : "") \($0.card.map(String.init) ?? "?")\($0.folded ? "✕" : "")" }
+            log("🂠 #\(h.handNo) 판돈 \(h.pot) · \(cards.joined(separator: ", ")) → 나 \(mine.net.map { $0 >= 0 ? "+\($0)" : "\($0)" } ?? "?") · 칩 \(mine.chips ?? 0)")
+        }
+        if let h = s.hand, let o = s.myOptions(at: s.now), acted != "\(h.id):\(h.turnNo)" {
+            acted = "\(h.id):\(h.turnNo)"
+            if Double.random(in: 0..<1) < 0.05 {
+                log("💤 생각에 잠김 (20초 시간 초과)")
+                continue
+            }
+            try await Task.sleep(for: .seconds(Double.random(in: 1...3)))
+            // 상대 최고 카드가 낮으면 강하게, 높으면 약하게
+            let top = s.seats.filter { $0.seat != s.mySeat?.seat && !$0.folded }.compactMap(\.card).max() ?? 5
+            let roll = Double.random(in: 0..<1)
+            let (action, amount): (IPSeat.Action, Int64?) =
+                if top <= 4, o.canRaise, roll < 0.6 { (o.opened ? .raise : .bet, max(o.minRaise, 20)) }
+                else if o.canCheck { (.check, nil) }
+                else if top <= 7 || roll < 0.2 { (.call, nil) }
+                else { (.fold, nil) }
+            do {
+                let after = try await client.ipAction(table: t, hand: h.id, turn: h.turnNo, action, amount: amount)
+                if let why = after.rejected {
+                    log("⚠️ \(action.rawValue) 거절: \(why)")
+                    continue
+                }
+                let mine = after.mySeat
+                log("👉 \(action.rawValue)\(mine?.lastAmount.map { $0 > 0 ? " \($0)" : "" } ?? "")\(mine?.allIn == true ? " (올인)" : "") · 상대 최고 \(top) · 판돈 \(after.hand?.pot ?? 0)")
+            } catch {
+                log("⚠️ \(action.rawValue): \(error.localizedDescription)")
+            }
+            continue
+        }
+        try await Task.sleep(for: .seconds(1))
     }
 }
 

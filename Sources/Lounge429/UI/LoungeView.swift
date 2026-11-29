@@ -44,10 +44,11 @@ struct LoungeView: View {
     /// 블랙잭에 앉은 회원 수 (AI 제외)
     var blackjackSeated = 0
     var onBlackjack: () -> Void = {}
+    /// 인디언 포커 타일 아랫줄과 강조 (앉아 있거나 열린 테이블에 사람이 있음)
+    var pokerLine = "TABLE · 비어 있음"
+    var pokerHot = false
+    var onPoker: () -> Void = {}
     var onBoard: () -> Void = {}
-    /// 소수결 타일 상태. nil이면 아직 모름(연결 전)
-    var minority: MinorityTileState?
-    var onMinority: () -> Void = {}
     /// 라운지 벽화 타일 아랫줄 (남은 픽셀 / 429 카운트다운)
     var wallLine: (Date) -> String = { _ in "FREE" }
     var onWall: () -> Void = {}
@@ -401,11 +402,12 @@ struct LoungeView: View {
         case .slot: onSlot()
         case .plinko: onPlinko()
         case .blackjack: onBlackjack()
+        case .poker: onPoker()
         case .wall: onWall()
-        case .minority: onMinority()
         }
     }
 
+    /// 게임 타일 2×3: 룰렛 · 슬롯 / 429 드롭 · 블랙잭 / 라운지 벽화 · 인디언 포커
     private var games: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             Button { open(.roulette) } label: {
@@ -446,10 +448,10 @@ struct LoungeView: View {
             }
             .buttonStyle(.plain)
             .disabled(!online)
-            Button { open(.minority) } label: {
-                GameTile(sprite: Sprites.ox, title: "소수결",
-                         mode: !online ? "평일 3번" : minority?.line(now: .now) ?? "평일 3번",
-                         soon: !online, live: online && minority?.open == true, label: newLabel(.minority))
+            Button { open(.poker) } label: {
+                // 사람만 센다 (봇은 로비에서 숨김, ADR-0023). 소수결이 있던 자리
+                GameTile(sprite: Sprites.pokerCard, title: "인디언 포커", mode: online ? pokerLine : "TABLE",
+                         soon: !online, live: online, hot: online && pokerHot, label: newLabel(.poker))
             }
             .buttonStyle(.plain)
             .disabled(!online)

@@ -8,7 +8,7 @@ struct RootView: View {
         case slot(SlotMachine)
         case plinko(PlinkoTable)
         case blackjack(BlackjackTable)
-        case minority
+        case poker(IndianPokerTable)
         case wall(PixelWall)
     }
 
@@ -57,6 +57,15 @@ struct RootView: View {
             go(.lounge)
         }
         .task { if store.me == nil { await store.connect() } }
+        #if LOUNGE_DEV
+        // 개발용: LOUNGE_ROOT_WINDOW 창에서 라운지 타일을 누른 것과 같은 경로로 인디언 포커에 들어간다
+        .task {
+            guard let tap = ProcessInfo.processInfo.environment["LOUNGE_TAP_POKER"].flatMap(Double.init) else { return }
+            try? await Task.sleep(for: .seconds(tap))
+            print("tap poker tile")
+            go(.poker(store.poker))
+        }
+        #endif
     }
 
     private var destination: String {
@@ -66,7 +75,7 @@ struct RootView: View {
         case .plinko: "429 드롭"
         case .roulette: "룰렛"
         case .blackjack: "블랙잭"
-        case .minority: "소수결"
+        case .poker: "인디언 포커"
         case .wall: "벽화"
         }
     }
@@ -74,15 +83,21 @@ struct RootView: View {
     private var needsTicket: Bool {
         switch screen {
         case .lounge, .wall: false
-        case .minority:
-            store.minorityUnseen == nil && store.minorityScreen.round.map {
-                $0.myPick == nil && $0.closesAt > .now && store.chips < $0.stake
-            } == true
         case .slot(let machine): store.chips < 10 && store.golden() == 0 && !machine.isSpinning(at: .now)
         case .plinko(let table): store.chips < 10 && store.golden() == 0 && table.inFlight == 0 && !table.feverActive
         case .roulette(let table): store.chips < 10 && store.golden() == 0 && table.myBets.isEmpty
         case .blackjack(let table): store.chips < 10 && store.golden() == 0 && (table.mySeat?.amount ?? 0) == 0
+        case .poker(let table): store.chips < 10 && !table.seated
         }
+    }
+
+    /// 라운지 타일 아랫줄: 앉아 있으면 그 테이블, 아니면 열린 테이블에 앉은 사람 수 (봇 제외)
+    private var pokerLine: String {
+        let poker = store.poker
+        if poker.leaving != nil || poker.cancellingJoin { return "TABLE · 나가는 중" }
+        if poker.seated { return "TABLE · 앉아 있음" }
+        let humans = poker.lobby?.tables.reduce(0) { $0 + $1.humans } ?? 0
+        return humans > 0 ? "TABLE · \(humans)명 앉음" : "TABLE · 비어 있음"
     }
 
     private func openTicket() {
@@ -120,9 +135,10 @@ struct RootView: View {
                     onPlinko: { go(.plinko(PlinkoTable(store: store))) },
                     blackjackSeated: store.blackjackSeated,
                     onBlackjack: { go(.blackjack(BlackjackTable(store: store))) },
+                    pokerLine: pokerLine,
+                    pokerHot: store.poker.seated || (store.poker.lobby?.tables.contains { $0.humans > 0 } ?? false),
+                    onPoker: { go(.poker(store.poker)) },
                     onBoard: { Task { await store.loadBoard() } },
-                    minority: store.minorityTile,
-                    onMinority: { go(.minority) },
                     wallLine: { store.pixelBucket?.line(at: $0) ?? "FREE" },
                     onWall: { go(.wall(PixelWall(store: store))) },
                     notify: store.notify,
@@ -137,16 +153,6 @@ struct RootView: View {
                 }
                 .onAppear { table.enter() }
                 .onDisappear { table.leave() } // 팝오버 닫으면 자리에서 일어남
-            case .minority:
-                if let result = store.minorityUnseen {
-                    MinorityResultView(result: result, onDone: { store.ackMinorityResult() }, onBack: { go(.lounge) })
-                } else {
-                MinorityView(screen: store.minorityScreen, chips: store.chips, picking: store.minorityPicking,
-                             message: store.minorityMessage,
-                             onPick: { c in Task { await store.pickMinority(c) } },
-                             onBack: { go(.lounge) })
-                    .task { await store.tickMinority() }
-                }
             case .blackjack(let table):
                 BlackjackView(table: table, chips: store.chips, golden: store.golden()) {
                     table.leave()
@@ -154,6 +160,20 @@ struct RootView: View {
                 }
                 .onAppear { table.enter() }
                 .onDisappear { table.leave() }
+            case .poker(let table):
+                // 팝오버를 닫아도 자리는 그대로 (tick은 store가 이어 간다). ‹ 라운지는 일어나기
+                IndianPokerView(table: table, chips: store.chips) {
+                    table.leave() // 앉아 있거나 입장 요청 중이면 일어난다
+                    go(.lounge)
+                }
+                .onAppear {
+                    table.onSound = { GameAudio.shared.play($0, at: .now) }
+                    table.watching = true
+                }
+                .onDisappear {
+                    table.watching = false
+                    table.onSound = nil // 포커 화면 밖에선 포커 소리를 내지 않는다 (내 차례 알림은 메뉴바 깜빡임만)
+                }
             case .wall(let wall):
                 PixelWallView(wall: wall) { go(.lounge) }
                     .onAppear { wall.enter() }
@@ -182,9 +202,8 @@ struct RootView: View {
     private func go(_ next: Screen) {
         switch next {
         case .slot, .plinko: GameAudio.shared.enter(.floor)
-        case .blackjack: GameAudio.shared.enter(.felt)
+        case .blackjack, .poker: GameAudio.shared.enter(.felt)
         case .roulette: GameAudio.shared.enter(.marbles)
-        case .minority: GameAudio.shared.enter(.ballot)
         case .lounge, .wall: GameAudio.shared.enter(.lounge)
         }
         screen = next
@@ -197,10 +216,10 @@ struct RootView: View {
         case .slot: store.place = .slot
         // 429 드롭도 옛 앱이 모르는 위치 값이라 라운지로
         case .plinko: store.place = .lounge
-        // 옛 앱이 모르는 위치 값을 보내면 회원 목록이 깨진다 → 소수결은 라운지로
-        case .minority: store.place = .lounge
         // 블랙잭도 같은 이유로 라운지. 인원은 Presence가 아니라 서버 좌석에서 센다 (ADR-0014)
         case .blackjack: store.place = .lounge
+        // 인디언 포커도 옛 앱이 모르는 위치라 라운지로. 인원은 서버 로비(ip_lobby)에서 센다 (ADR-0023)
+        case .poker: store.place = .lounge
         // 벽화도 Presence엔 라운지로 (옛 앱 호환)
         case .wall: store.place = .lounge
         }

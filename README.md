@@ -66,13 +66,19 @@ curl -fsSL https://raw.githubusercontent.com/Jiwook00/429-lounge/main/scripts/in
 
 0~12, 13칸짜리 룰렛. 누군가 칩을 놓으면 12초 동안 회원들이 같은 판에 건다. 칸을 누르면 바로 걸리고, 숫자 하나는 12배, 빨강·검정 / 홀·짝 / 1–6·7–12는 2배. 공이 6초 동안 칸을 건너뛰다 멈추고, **0이 나오면 무효 판**이라 건 칩을 모두 돌려받는다. 결과와 정산은 전부 서버에서.
 
-### 소수결
-
-평일 8시, 11시, 14시에 질문이 올라온다 ("탭 vs 스페이스"). 둘 중 하나에 50칩을 걸고, 3시간 뒤 **적게 고른 쪽**이 진 사람 칩을 나눠 갖는다. 3명이 안 모이거나 동점, 전원 일치면 무효. 결과가 나오면 누가 뭘 골랐는지 공개된다.
-
 ### 블랙잭
 
 만화 5컷 테이블: 위 컷에 딜러, 아래 4컷이 자리. 10초 동안 걸고, 빈 자리는 AI가 채운다. 1번 자리부터 차례대로 히트 / 스탠드 / 더블다운(사람은 11초, 넘기면 스탠드). 첫 두 장으로 블랙잭을 이기면 일반 칩은 2.75배, 황금 칩은 2.5배를 받는다. 내 차례엔 내 컷이 커지고, 카드는 컷 사이로 사라졌다 나타나며 날아온다.
+
+### 인디언 포커
+
+카드 한 장씩, 내 카드만 나는 못 본다. 판마다 앤티 10칩을 직접 내고(10초 안에), 상대 이마의 카드를 보고 한 바퀴 순차 베팅(체크 · 베팅 · 콜 · 레이즈 · 폴드), 높은 숫자(1~10)가 이긴다.
+
+- 로비에서 열린 테이블에 직접 앉거나, 최대 인원(2·3·4명, 기본 4)을 골라 새 테이블을 만든다. 빈 자리는 봇이 채워 혼자여도 바로 시작하고, 사람이 앉으면 봇이 자리를 비킨다(앤티 단계면 그 판부터, 카드를 나눈 뒤면 다음 판부터). 로비 인원은 사람만 센다(최대 4인 방에 사람 1명이면 1/4)
+- 앤티를 10초 안에 안 내면 자리에서 일어난다. 모두 내면 바로 카드를 나누고 4초 연출 뒤 첫 차례
+- 차례마다 20초(서버 시계). 넘기면 자동 폴드. 레이즈는 직전에 올린 폭 이상, 칩이 모자라면 올인(메인 팟 / 사이드 팟)
+- 결과는 6초 동안 전원 카드 공개 후 다음 판 앤티 단계. `‹ 라운지`는 일어나기(진행 중인 판은 폴드)
+- 팝오버를 닫아도 자리는 그대로이고, 내 차례나 앤티 단계가 오면 메뉴바 슬롯머신이 깜빡인다
 
 ### 429 슬롯
 
@@ -143,7 +149,7 @@ gh release create "$TAG" build/429-Lounge.zip build/appcast.xml --draft --verify
 ```sh
 swift build && swift test
 swift run lounge-scan                                  # 토큰 로그 파싱 결과
-.build/debug/Lounge429 --snapshot out.png [--locked] [--table readme|roulette-idle|roulette-betting|roulette-golden|roulette-alone|roulette-spin|roulette-cut-near|roulette-cut-edge|roulette-cut-land|roulette-closed|roulette-win|roulette-void|roulette-help|roulette-live|slot-idle|slot-spinning|slot-glitch|slot-win|slot-big|slot-jackpot|slot-lose|slot-live|nickname|nickname-taken|lobby-busy|lobby-quiet|lobby-ticker|lobby-alone|lobby-board|lobby-board-me|lobby-board-empty|lobby-flip|lobby-live|minority-open|minority-picked|minority-closed|minority-result-win|minority-result-lose|minority-result-void|wall-idle|wall-painted|wall-same|wall-limited|wall-empty|wall-live|update|update-required]
+.build/debug/Lounge429 --snapshot out.png [--locked] [--table readme|ip-lobby|ip-lobby-broke|ip-lobby-empty|ip-lobby-left|ip-create|ip-create-2|ip-leaving|ip-ante|ip-anted|ip-deal|ip-look|ip-turn|ip-myturn|ip-raise|ip-reveal|ip-result|ip-wait|ip-side|ip-help|ip-live|roulette-idle|roulette-betting|roulette-golden|roulette-alone|roulette-spin|roulette-cut-near|roulette-cut-edge|roulette-cut-land|roulette-closed|roulette-win|roulette-void|roulette-help|roulette-live|slot-idle|slot-spinning|slot-glitch|slot-win|slot-big|slot-jackpot|slot-lose|slot-live|nickname|nickname-taken|lobby-busy|lobby-quiet|lobby-ticker|lobby-alone|lobby-board|lobby-board-me|lobby-board-empty|lobby-flip|lobby-live|wall-idle|wall-painted|wall-same|wall-limited|wall-empty|wall-live|update|update-required]
 supabase db reset                                      # 마이그레이션 전체 재적용 (데이터 삭제)
 ```
 
@@ -152,6 +158,7 @@ supabase db reset                                      # 마이그레이션 전�
 | `LOUNGE_FAKE_429=1` | 가짜 429 상태로 실행 (VIP HOUR, 황금 칩) |
 | `LOUNGE_DEBUG=1` | Realtime 이벤트 로그 |
 | `LOUNGE_E2E_BET=golden\|chips` | `--table roulette-live` 스냅샷에서 자동 베팅 |
+| `LOUNGE_POKER_WINDOW=1` | 개발용 빌드(`swift build`, `scripts/build-app.sh --dev`)만: 인디언 포커 화면을 일반 창에 (`LOUNGE_E2E_BET=1`이면 자동으로 앉아 한두 판) |
 | `LOUNGE_SERVER=remote` | 운영 서버(`LoungeConfig.remote`) 사용 |
 | `LOUNGE_SUPABASE_URL`, `LOUNGE_SUPABASE_KEY` | 임의의 Supabase 사용 (가장 우선) |
 

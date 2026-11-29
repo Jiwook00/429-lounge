@@ -86,7 +86,8 @@ enum Snapshot {
                                          dailyChipsAvailableAt: daily ? store.dailyChipsAvailableAt : nil,
                                          cardFace: back ? .back : .front, cardFrame: table == "lobby-flip" ? 1 : 0,
                                          name: "새벽코더", blackjackSeated: table == "lobby-busy" ? 2 : 0,
-                                         minority: .open(closesAt: Self.kst(hour: 17), picked: false),
+                                         pokerLine: table == "lobby-busy" ? "TABLE · 3명 앉음" : "TABLE · 비어 있음",
+                                         pokerHot: table == "lobby-busy",
                                          // lobby-whatsnew: 업데이트 뒤 "새로 들어온 것" 카드 (0.14.1 → 0.15.0)
                                          // lobby-whatsnew-skip: 여러 버전을 건너뛰고 받았을 때 (가짜 0.15~0.17 문구, 0.14.0 → 0.17.0)
                                          // lobby-new: 카드를 닫은 뒤 NEW 라벨
@@ -98,17 +99,17 @@ enum Snapshot {
         } else if let table, table.hasPrefix("wall-") {
             // wall-idle | wall-painted | wall-same | wall-limited | wall-empty: 라운지 벽화 (ADR-0017)
             content = AnyView(PixelWallView(wall: fakeWall(store: store, mode: table)))
-        } else if let table, table.hasPrefix("minority-result") {
-            // minority-result-win | minority-result-lose | minority-result-void
-            content = AnyView(MinorityResultView(result: fakeMinorityResult(table), shownAt: .now.addingTimeInterval(-0.5)))
-        } else if let table, table.hasPrefix("minority") {
-            // minority-open | minority-picked | minority-closed
-            content = AnyView(MinorityView(screen: fakeMinority(table), chips: store.chips))
         } else if let table, table.hasPrefix("bj-") {
             // bj-idle | bj-betting | bj-full | bj-dealing | bj-deal | bj-myturn | bj-turn | bj-dealer | bj-result
             // bj-help: 설명 카드 (뒤는 내 차례 판)
             content = AnyView(BlackjackView(table: fakeBlackjack(store: store, me: me, mode: table == "bj-help" ? "bj-myturn" : table),
                                             chips: store.chips, golden: store.golden(), showHelp: table == "bj-help"))
+        } else if let table, table.hasPrefix("ip-") {
+            // ip-lobby | -lobby-broke | -lobby-empty | -lobby-left | -create | -ante | -anted | -deal | -look | -turn | -myturn | -raise | -reveal | -result | -wait | -side | -leaving
+            // | -check | -3p | -timeout: 인디언 포커 (시안 S01~S10) / -side (사이드 팟을 받은 결과) | -last (마지막 행동 알림) | -leaving
+            // | -create | -create-2 (새 테이블 최대 인원 4 / 2, 시안 S11 · S12) | -wait-join (사람 합류, 시안 S13)
+            let broke = table == "ip-lobby-broke"
+            content = AnyView(IndianPokerView(table: fakePoker(store: store, me: me, mode: table), chips: broke ? 6 : 1_240, showHelp: table == "ip-help"))
         } else if let table, table.hasPrefix("roulette-") {
             // roulette-idle | -betting | -golden | -alone | -spin | -cut-near | -cut-edge | -cut-land | -closed | -win | -void | -help
             content = AnyView(RouletteView(table: fakeRoulette(store: store, me: me, mode: table == "roulette-help" ? "roulette-betting" : table),
@@ -226,6 +227,223 @@ enum Snapshot {
         }
         return table
     }
+
+    /// 인디언 포커 가짜 테이블: 시안(Poker.dc.html)의 한 판 시간표를 그대로. 철수(사람, 첫 자리)·민지(봇)·도윤(봇)·나(지우).
+    /// 같은 t(앤티 단계 시작부터 초)에서 시안과 같은 프레임이 나온다
+    static func fakePoker(store: LoungeStore, me: Player, mode: String) -> IndianPokerTable {
+        let table = IndianPokerTable()
+        table.store = store
+        let now = Date()
+        let cs = UUID()
+        switch mode {
+        case "ip-lobby", "ip-lobby-broke", "ip-lobby-left":
+            table.preview(lobby: IPLobby(now: now, tables: [
+                .init(id: 1, capacity: 4, humans: 2, names: ["철수", "도윤"], handNo: 12),
+                .init(id: 2, capacity: 3, humans: 1, names: ["민지"], handNo: 5),
+                .init(id: 3, capacity: 2, humans: 1, names: ["도윤"], handNo: 3),
+                .init(id: 4, capacity: 4, humans: 4, names: ["하준", "서아", "윤호", "다은"], handNo: 30),
+            ]), leftNotice: mode == "ip-lobby-left" ? .noAnte : nil)
+            return table
+        case "ip-lobby-empty":
+            table.preview(lobby: IPLobby(now: now, tables: []))
+            return table
+        case "ip-create", "ip-create-2":
+            table.preview(lobby: IPLobby(now: now, tables: []))
+            table.creating = true
+            table.chooseSeats(mode == "ip-create" ? 4 : 2)
+            return table
+        case "ip-leaving":
+            // 일어나기를 보냈지만 서버가 아직 확인 못 함 (다시 시도 중)
+            let s = IPState(now: now, table: IPTable(id: 1, capacity: 2), me: IPMe(member: true, seat: 2, handSeat: 2),
+                            members: [IPMember(seat: 2, playerId: me.id, name: "지우")],
+                            hand: IPHand(id: 7, handNo: 7, phase: .betting, firstSeat: 1, turnSeat: 1, turnNo: 4,
+                                         turnStartedAt: now.addingTimeInterval(-3), turnDeadline: now.addingTimeInterval(17),
+                                         pot: 20, startedAt: now.addingTimeInterval(-20), dealtAt: now.addingTimeInterval(-7)),
+                            seats: [IPSeat(seat: 1, playerId: nil, name: "민지", card: 6),
+                                    IPSeat(seat: 2, playerId: me.id, name: "지우", chips: 1_230)])
+            table.preview(state: s, leaving: 3)
+            return table
+        case "ip-side":
+            // 검증 재현: 철수 10이 35 올인, 민지 5가 60, 나 7이 60 콜 → 메인 105는 철수, 사이드 50은 나. 결과 3.6초 뒤
+            func s(_ n: Int, _ name: String, id: UUID?, chips: Int64?, put: Int64, bet: Int64, allIn: Bool = false,
+                   action: IPSeat.Action, amount: Int64, card: Int, payout: Int64) -> IPSeat {
+                IPSeat(seat: n, playerId: id, name: name, chips: chips, put: put, bet: bet, allIn: allIn, lastAction: action,
+                       lastAmount: amount, card: card, payout: payout, net: payout - put)
+            }
+            let hand = IPHand(id: 7, handNo: 7, phase: .done, firstSeat: 1, turnNo: 9, pot: 155,
+                              startedAt: now.addingTimeInterval(-40), anteDeadline: now.addingTimeInterval(-30),
+                              dealtAt: now.addingTimeInterval(-29), suit: .s,
+                              settledAt: now.addingTimeInterval(-3.6), nextAt: now.addingTimeInterval(2.4))
+            let seats = [s(1, "철수", id: cs, chips: 105, put: 35, bet: 25, allIn: true, action: .bet, amount: 25, card: 10, payout: 105),
+                         s(2, "민지", id: nil, chips: nil, put: 60, bet: 50, action: .raise, amount: 50, card: 5, payout: 0),
+                         s(3, "지우", id: me.id, chips: 1_280, put: 60, bet: 50, action: .call, amount: 50, card: 7, payout: 50)]
+            let state = IPState(now: now, table: IPTable(id: 1, capacity: 3), me: IPMe(member: true, seat: 3, handSeat: 3),
+                                members: [IPMember(seat: 1, playerId: cs, name: "철수"), IPMember(seat: 3, playerId: me.id, name: "지우")],
+                                hand: hand, seats: seats)
+            var flights = seats.map { IndianPokerTable.ChipFlight(kind: .bet, seat: $0.seat, at: .distantPast, chips: $0.put) }
+            let start = now.addingTimeInterval(-3.6 + IndianPokerTable.payDelay)
+            for k in 0..<6 {
+                flights.append(.init(kind: .payout, seat: 1, at: start.addingTimeInterval(Double(k) * IndianPokerTable.chipGap), chips: k == 5 ? 25 : 16))
+            }
+            for k in 0..<5 {
+                flights.append(.init(kind: .payout, seat: 3, at: start.addingTimeInterval(0.48 + Double(k) * IndianPokerTable.chipGap), chips: 10))
+            }
+            table.preview(state: state, flights: flights)
+            return table
+        default: break
+        }
+        let t: TimeInterval = switch mode {
+        case "ip-ante": 1.6
+        case "ip-anted": 2.8
+        case "ip-deal": 4.1
+        case "ip-look": 6.3
+        case "ip-turn": 10.6
+        case "ip-myturn", "ip-raise": 16.0
+        case "ip-reveal": 19.1
+        case "ip-result": 22.0
+        default: 10.4 // ip-wait: 판 도중에 앉음 / ip-help
+        }
+        let scene = pokerScene(me: me, cs: cs, t: t, now: now, waiting: mode == "ip-wait")
+        table.preview(state: scene.state, flights: scene.flights, actions: scene.actions, latestAction: scene.latest,
+                      raising: mode == "ip-raise" ? 60 : nil)
+        return table
+    }
+
+    /// 시안 한 판의 시간표 (앤티 단계 시작 = 0초): 앤티는 민지 0.2 · 도윤 0.4 · 철수 1.2 · 나 2.4, 딜 3.0(4초), 베팅 7.0부터
+    /// 철수 베팅 30(9.6) · 민지 콜(11.4) · 도윤 폴드(13.0) · 나 콜(17.4), 공개 18.2, 다음 판 24.2
+    private static func pokerScene(me: Player, cs: UUID, t: TimeInterval, now: Date, waiting: Bool = false)
+        -> (state: IPState, flights: [IndianPokerTable.ChipFlight], actions: [Int: IndianPokerTable.SeenAction], latest: Int?) {
+        let start = now.addingTimeInterval(-t)
+        func at(_ s: TimeInterval) -> Date { start.addingTimeInterval(s) }
+        let anteAt: [Int: TimeInterval] = [2: 0.2, 3: 0.4, 1: 1.2, 4: 2.4]
+        struct Act { let seat: Int; let from: TimeInterval; let at: TimeInterval; let action: IPSeat.Action; let chips: Int }
+        let acts = [Act(seat: 1, from: 7.0, at: 9.6, action: .bet, chips: 3), Act(seat: 2, from: 9.8, at: 11.4, action: .call, chips: 3),
+                    Act(seat: 3, from: 11.6, at: 13.0, action: .fold, chips: 0), Act(seat: 4, from: 13.2, at: 17.4, action: .call, chips: 3)]
+        let settledAt = 18.2, endAt = 24.2
+        let phase: IPHand.Phase = t < 3.0 ? .ante : t < settledAt ? .betting : .done
+        let names = [1: "철수", 2: "민지", 3: "도윤", 4: "지우"]
+        let cards = [1: 7, 2: 3, 3: 9, 4: 8]
+        let inHand = [1, 2, 3, 4].filter { !(waiting && $0 == 4) && (anteAt[$0] ?? 99) <= t }
+
+        var flights: [IndianPokerTable.ChipFlight] = []
+        var actions: [Int: IndianPokerTable.SeenAction] = [:]
+        var latest: (Int, TimeInterval)?
+        for n in [1, 2, 3, 4] where !(waiting && n == 4) {
+            flights.append(.init(kind: .ante, seat: n, at: at(anteAt[n] ?? 0), chips: 10))
+        }
+        for a in acts where !(waiting && a.seat == 4) {
+            for k in 0..<a.chips {
+                flights.append(.init(kind: .bet, seat: a.seat, at: at(a.at + Double(k) * IndianPokerTable.chipGap), chips: 10))
+            }
+            if a.at <= t {
+                let amount: Int64 = a.action == .fold ? 0 : 30
+                actions[a.seat] = .init(action: a.action, amount: amount, allIn: false, at: at(a.at))
+                latest = (a.seat, a.at)
+            }
+        }
+        if phase == .done {
+            for k in 0..<13 {
+                flights.append(.init(kind: .payout, seat: 4, at: at(settledAt + IndianPokerTable.payDelay + Double(k) * IndianPokerTable.chipGap), chips: 10))
+            }
+        }
+
+        func acted(_ n: Int) -> Act? { acts.first { $0.seat == n && $0.at <= t } }
+        let seats: [IPSeat] = inHand.map { n in
+            let a = acted(n)
+            let put: Int64 = 10 + Int64((a?.chips ?? 0) * 10)
+            let bet: Int64 = Int64((a?.chips ?? 0) * 10)
+            let revealed = phase == .done
+            let payout: Int64? = revealed ? (n == 4 ? 130 : 0) : nil
+            let wallet: Int64? = n == 1 ? 800 : n == 4 ? 1_240 - put + (payout ?? 0) : nil
+            return IPSeat(seat: n, playerId: n == 1 ? cs : n == 4 ? me.id : nil, name: names[n]!, chips: wallet, put: put, bet: bet,
+                          folded: a?.action == .fold, lastAction: a?.action,
+                          lastAmount: a.map { $0.action == .fold ? 0 : 30 },
+                          card: phase == .ante ? nil : (n == 4 && !revealed ? nil : cards[n]),
+                          payout: payout, net: payout.map { $0 - put })
+        }
+        let turn = acts.first { $0.at > t }
+        let myAnted = !waiting && (anteAt[4] ?? 99) <= t
+        let pot = seats.reduce(Int64(0)) { $0 + $1.put }
+        let current: Int64 = t >= 9.6 ? 30 : 0
+        let hand = IPHand(id: 7, handNo: 7, phase: phase, firstSeat: 1, turnSeat: phase == .betting ? turn?.seat : nil, turnNo: 4,
+                          turnStartedAt: phase == .betting ? at(turn?.from ?? 7.0) : nil,
+                          turnDeadline: phase == .betting ? at((turn?.from ?? 7.0) + 20) : nil,
+                          currentBet: current, minRaise: current > 0 ? 30 : 10, pot: pot, startedAt: start,
+                          anteDeadline: at(10), dealtAt: phase == .ante ? nil : at(3.0), suit: .h,
+                          settledAt: phase == .done ? at(settledAt) : nil, nextAt: phase == .done ? at(endAt) : nil)
+        let members = [IPMember(seat: 1, playerId: cs, name: "철수"), IPMember(seat: 4, playerId: me.id, name: "지우")]
+        let state = IPState(now: now, table: IPTable(id: 1, capacity: 4),
+                            me: IPMe(member: true, seat: 4, handSeat: myAnted ? 4 : nil), members: members, hand: hand, seats: seats)
+        return (state, flights, actions, latest?.0)
+    }
+
+    #if LOUNGE_DEV
+    // 개발용 빌드만(디버그, build-app.sh --dev): 실서버 테이블에 앉고 닉네임이 없으면 "지우"로 정하는 등 계정을 건드려서 배포 빌드엔 넣지 않는다
+    /// 실서버 인디언 포커에 앉아 `seconds` 동안 상태를 찍고 마지막 화면을 저장한다.
+    /// 앉은 테이블이 있으면 거기로, 없으면 자리 있는 테이블, 그것도 없으면 봇 2명과 새 테이블.
+    /// LOUNGE_E2E_BET=1이면 내 차례에 체크·콜(가끔 레이즈) / fold면 늘 폴드 / idle이면 아무것도 안 함(시간 초과 확인)
+    static func renderPokerLive(to path: String, seconds: Int) {
+        Task { @MainActor in
+            let store = LoungeStore(live: false)
+            await store.connect()
+            guard let me = store.me else { print("connect failed"); exit(1) }
+            print("signed in as \(me.name) · chips \(me.chips)")
+            // 닉네임이 없으면 테이블에 못 앉는다 (로컬 테스트 계정)
+            if !me.named, await store.rename("지우") != nil { _ = await store.rename("지우\(Int.random(in: 10...99))") }
+            let table = store.poker
+            table.watching = true
+            // LOUNGE_POKER_SEATS=2~4: 새 테이블을 만들 때 최대 인원 (기본 4)
+            if let n = ProcessInfo.processInfo.environment["LOUNGE_POKER_SEATS"].flatMap(Int.init) { table.chooseSeats(n) }
+            await table.refreshLobby()
+            if !table.seated {
+                if let open = table.lobby?.tables.first(where: { !$0.full }) {
+                    await table.join(open.id)
+                } else {
+                    await table.create()
+                }
+            }
+            print("table \(table.tableID.map(String.init) ?? "-") · \(table.message ?? "ok")")
+            let play = ProcessInfo.processInfo.environment["LOUNGE_E2E_BET"] ?? ""
+            var last = ""
+            var acted = ""
+            let start = store.chips
+            for _ in 0..<(seconds * 4) {
+                try? await Task.sleep(for: .milliseconds(250))
+                let now = Date()
+                if table.needsAnte(at: now), !play.isEmpty, play != "idle", !table.busy {
+                    await table.ante()
+                    print("ante → \(table.mySeat != nil ? "냈어요" : "안 됨") · \(table.message ?? "ok")")
+                }
+                if let h = table.hand, let o = table.options(at: now), !play.isEmpty, play != "idle", acted != "\(h.id):\(h.turnNo)",
+                   !table.busy {
+                    acted = "\(h.id):\(h.turnNo)"
+                    try? await Task.sleep(for: .seconds(1))
+                    if play == "fold" { await table.act(.fold) }
+                    else if o.canRaise, Int.random(in: 0..<4) == 0 {
+                        table.openRaise(at: .now)
+                        await table.confirmRaise(at: .now)
+                    } else { await table.act(o.canCheck ? .check : .call) }
+                    print("act → \(table.mySeat?.lastAction?.rawValue ?? "?") \(table.mySeat?.lastAmount ?? 0) · \(table.message ?? "ok")")
+                }
+                guard let s = table.state, let h = s.hand else { continue }
+                let seats = s.seats.map { x in
+                    "\(x.seat):\(x.name)\(x.bot ? "(봇)" : "") \(x.card.map(String.init) ?? "?")\(x.folded ? "✕" : "") put \(x.put)\(x.lastAction.map { " " + $0.rawValue } ?? "")\(x.net.map { " net \($0)" } ?? "")"
+                }.joined(separator: " | ")
+                let line = "#\(h.handNo) \(h.phase.rawValue) turn \(h.turnSeat.map(String.init) ?? "-")/\(h.turnNo) pot \(h.pot) | \(seats)"
+                if line != last { print(line); last = line }
+            }
+            await store.refreshMe()
+            print("chips \(start) → \(store.chips) (\(store.chips - start >= 0 ? "+" : "")\(store.chips - start))")
+            write(AnyView(IndianPokerView(table: table, chips: store.chips)), to: path)
+            if ProcessInfo.processInfo.environment["LOUNGE_POKER_STAY"] == nil {
+                print(await table.leaveAndWait(timeout: 20) ? "left table" : "leave not confirmed")
+            }
+            exit(0)
+        }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.run()
+    }
+    #endif
 
     /// 미니 룰렛 가짜 판: 시안과 같은 판 (나 7에 50 · 빨강 50, 철수 홀 100, 영희 9 50 · 빨강 50)
     static func fakeRoulette(store: LoungeStore, me: Player, mode: String) -> RouletteTable {
@@ -512,8 +730,6 @@ enum Snapshot {
                 print("t+\(i)s total \(c.total) viewing \(c.viewing) roulette \(c.roulette) others \(names) events \(c.events.map { "\($0.name) \($0.kind) \($0.amount)" }) dot \(store.tableBusy)")
             }
             await store.loadBoard()
-            await store.tickMinority()
-            print("minority \(store.minority.map { "round \($0.round.map { "\($0.question) \($0.optionA)/\($0.optionB) 참가 \($0.participants) 내 선택 \($0.myPick.map(String.init) ?? "-")" } ?? "-") · next \($0.nextOpensAt.map { "\($0)" } ?? "-") · mine \($0.mine.map { "\($0.question) win \($0.winner.map(String.init) ?? "무효") net \($0.net)" } ?? "-")" } ?? "nil") · toast \(store.toast?.text ?? "-")")
             print("board \(store.board.map { $0.map { "\($0.rank). \($0.name) \($0.net)\($0.me ? " (나)" : "")" } } ?? ["-"])")
             write(AnyView(LoungeView(snapshot: store.snapshot, lastScan: .now, chips: store.chips, online: true,
                                      crowd: store.crowd(), board: store.board, name: store.me?.name)), to: path)
@@ -694,48 +910,6 @@ enum Snapshot {
         default: break
         }
         return m
-    }
-
-    /// 오늘(지났으면 다음 날) KST hour시 정각
-    private static func kst(hour: Int, weekday: Int? = nil) -> Date {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
-        var c = DateComponents(hour: hour, minute: 0, second: 0)
-        c.weekday = weekday
-        return cal.nextDate(after: .now, matching: c, matchingPolicy: .nextTime)!
-    }
-
-    private static func fakeMinorityResult(_ mode: String) -> MinorityResult {
-        func p(_ n: String, _ c: Int) -> MinorityResult.Pick { .init(name: n, choice: c, me: n == "나") }
-        switch mode {
-        case "minority-result-lose":
-            return MinorityResult(question: "금요일 오후 배포", options: ("한다", "안 한다"),
-                                  picks: [p("나", 0), p("예린", 0), p("민수", 0), p("지호", 1)], winner: 1, amount: 50, net: -50)
-        case "minority-result-void":
-            return MinorityResult(question: "아침 첫 잔", options: ("아아", "뜨아"),
-                                  picks: [p("나", 0), p("예린", 0), p("지호", 0)], winner: nil, amount: 50, net: 0)
-        default:
-            return MinorityResult(question: "금요일 오후 배포", options: ("한다", "안 한다"),
-                                  picks: [p("나", 1), p("예린", 0), p("민수", 0), p("철수", 0), p("영희", 0)],
-                                  winner: 1, amount: 50, net: 200)
-        }
-    }
-
-    private static func fakeMinority(_ mode: String) -> MinorityScreen {
-        let deploy = MinorityScreen.Round(question: "금요일 오후 배포", options: ("한다", "안 한다"),
-                                          closesAt: kst(hour: 17), stake: 50, participants: 4)
-        switch mode {
-        case "minority-picked":
-            var r = deploy
-            r.myPick = 1
-            return MinorityScreen(round: r)
-        case "minority-closed":
-            // 금요일 17시 정산 뒤: 다음 판은 월요일 8시
-            return MinorityScreen(round: nil, nextOpensAt: kst(hour: 8, weekday: 2),
-                                  mine: .init(question: "금요일 오후 배포", winner: "안 한다", amount: 50, net: 200))
-        default:
-            return MinorityScreen(round: deploy)
-        }
     }
 
     private static func fakeBoard(_ mode: String) -> [BoardRow]? {
