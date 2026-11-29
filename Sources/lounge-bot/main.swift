@@ -92,9 +92,11 @@ func dropPlinko() async throws -> Never {
         do {
             let d = try await client.plinkoDrop(amount: amount, lane: lane, power: power)
             let split = d.ball.clone != nil ? " 분열" : ""
-            let where_ = d.ball.pocket ? "포켓(\(d.pocket?.reels.joined(separator: " ") ?? ""))" : "칸 \(d.ball.bucket ?? -1) ×\(d.ball.mult)"
+            let retry = d.ball.retry.map { " RETRY → 칸 \($0.bucket ?? -1) ×\($0.mult)" } ?? ""
+            let prize = d.pocket?.prize.map { " \($0.rawValue) +\(d.pocket?.win ?? 0)" } ?? ""
+            let where_ = d.ball.pocket ? "포켓(\(d.pocket?.reels.joined(separator: " ") ?? ""))\(prize)" : "칸 \(d.ball.bucket ?? -1) ×\(d.ball.mult)\(retry)"
             let fever = d.fever ? " FEVER 공 \(d.feverBalls.count)개" : ""
-            log("⚪️ \(amount)칩 레인 \(lane) 파워 \(power) \(d.grade.rawValue) → \(where_)\(split)\(fever) · 지급 \(d.payout) · 칩 \(d.player.chips)")
+            log("⚪️ \(amount)칩 레인 \(lane) 파워 \(power) \(d.grade.rawValue) 레벨 \(d.level)→\(d.letters) → \(where_)\(split)\(fever) · 지급 \(d.payout) · 칩 \(d.player.chips)")
             // 공이 다 내려오는 시간(약 2.4초, FEVER면 +10초)만큼 쉰다: 앱 화면에서 같이 보이게
             try await Task.sleep(for: .seconds(d.fever ? 14 : Double.random(in: 0.6...2.2)))
         } catch {

@@ -1,7 +1,7 @@
 import LoungeNet
 import SwiftUI
 
-/// 429 드롭 (ADR-0018, ADR-0019). 공을 쏘면 핀에 튕기며 내려가 배수 칸에 들어간다.
+/// 429 드롭 (ADR-0018, ADR-0019, ADR-0026). 공을 쏘면 핀에 튕기며 내려가 배수 칸에 들어간다.
 /// 값은 `PlinkoTable`이 틱 단위로 재생한 결과를 그대로 그린다.
 struct PlinkoView: View {
     @Bindable var table: PlinkoTable
@@ -104,16 +104,23 @@ struct PlinkoView: View {
         .clipped()
         .padding(2)
         .background(fever ? Theme.outline : Theme.panel)
-        .overlay(Rectangle().strokeBorder(boardBorder(t: t, fever: fever), lineWidth: 2))
+        .overlay {
+            if table.bonus, table.beam == nil {
+                // BONUS: 테두리가 골드 전구 점선, 밝은 점이 6틱마다 한 칸씩 돈다
+                BulbRing(width: Int(boardW) + 4, height: Int(boardH) + 4, step: table.reduced ? nil : t / 6,
+                         base: Theme.goldDark, lit: Theme.goldLight, unlit: Theme.gold)
+            } else {
+                Rectangle().strokeBorder(boardBorder(t: t, fever: fever), lineWidth: 2)
+            }
+        }
         .glow(fever || table.beam != nil ? (phase(t, 3) ? Theme.neon : Theme.gold)
-              : table.hot ? (phase(t, 6) ? Theme.gold : Theme.neon) : .clear)
+              : table.bonus ? Theme.gold : .clear)
     }
 
     private func boardBorder(t: Int, fever: Bool) -> Color {
         if fever { return phase(t, 3) ? Theme.neon : Theme.gold }
         if table.beam != nil { return Theme.neon }
-        // HOT: 보드 테두리가 골드·네온으로 천천히 바뀐다 (FEVER보다 느리게)
-        return table.hot ? (phase(t, 6) ? Theme.gold : Theme.neon) : Theme.line
+        return Theme.line
     }
 
     private func tone(_ tone: PlinkoTone) -> Color {
@@ -137,9 +144,12 @@ struct PlinkoView: View {
         if let beam = table.beam {
             rect(beam.x - 10, 0, 20, PlinkoTable.bucketY, Theme.neon.opacity(phase(t, 2) ? 0.24 : 0.12))
         }
-        // 핀 (보드 레벨마다 골드·분열 핀이 늘어난다)
-        let gold = PlinkoTable.goldPins(level: table.boardLevel)
-        let split = PlinkoTable.splitPins(level: table.boardLevel)
+        // 핀 (보드 레벨마다 골드·분열·범퍼·깔때기 핀이 늘어난다)
+        let level = table.boardLevel
+        let gold = PlinkoTable.goldPins(level: level)
+        let split = PlinkoTable.splitPins(level: level)
+        let bump = PlinkoTable.bumpPins(level: level)
+        let funnel = PlinkoTable.funnelPins(level: level)
         for r in 0..<12 {
             for j in stride(from: -(r + 2), through: r + 2, by: 2) {
                 let pin = PinPos(r: r, j: j)
@@ -148,20 +158,27 @@ struct PlinkoView: View {
                 var size = 2
                 var color = fever ? Theme.goldDark : Theme.dim
                 let guide = r == 0 && abs(j) == 2
-                if gold.contains(pin) { size = 4; color = Theme.gold }
+                let isFunnel = funnel.contains(pin)
+                let isBump = bump.contains(pin)
+                if gold.contains(pin) || isFunnel { size = 4; color = Theme.gold }
                 else if split.contains(pin) { size = 4; color = Theme.cyan }
+                else if isBump { size = 4; color = Theme.green }
                 else if guide { size = 4; color = Theme.muted }
                 if let f = table.pinFlash[pin] { size += 2; color = tone(f.tone) }
                 rect(x - size / 2, y - size / 2, size, size, color)
-                if guide {
-                    // 안쪽으로 미는 턱
-                    rect(j < 0 ? x + 2 : x - 4, y - 1, 2, 2, color)
+                if guide || isFunnel {
+                    // 안쪽으로 미는 턱 (입구 가이드 핀, 깔때기)
+                    rect(j < 0 ? x + size / 2 : x - size / 2 - 2, y - 1, 2, 2, color)
+                } else if isBump {
+                    // 바깥으로 미는 턱 (범퍼)
+                    rect(j < 0 ? x - size / 2 - 2 : x + size / 2, y - 1, 2, 2, color)
                 }
             }
         }
         // 꼬리
         for b in table.balls {
-            let color: Color = b.grade == .perfect || b.golden ? Theme.gold : b.split ? Theme.cyan : Theme.muted
+            // BONUS 중엔 꼬리가 모두 골드
+            let color: Color = table.bonus || b.grade == .perfect || b.golden ? Theme.gold : b.split ? Theme.cyan : Theme.muted
             for (k, q) in b.trail.enumerated() {
                 rect(q.x - 2, q.y - 2, 4, 4, color.opacity([0.5, 0.3, 0.15][k]))
             }
@@ -207,8 +224,8 @@ struct PlinkoView: View {
         let flashing = table.pinFlash[PlinkoTable.pocketPin] != nil
         let on = flashing && phase(t, 2)
         let open = table.pocketOpen
-        // HOT: 포켓 테두리도 네온·골드로 맥박친다 (입구는 그대로, 잡을 확률은 같다)
-        let ready = table.hot
+        // BONUS: 포켓 테두리도 네온·골드로 맥박친다 (입구는 그대로, 잡을 확률은 같다)
+        let ready = table.bonus
         let rim = ready ? (phase(t, 3) ? Theme.neon : Theme.gold) : open && phase(t, 2) ? Theme.goldLight : Theme.gold
         return Text("429")
             .font(Fonts.small())
@@ -230,6 +247,7 @@ struct PlinkoView: View {
     }
 
     private func bucketTone(_ i: Int, fever: Bool) -> Color {
+        if i == PlinkoTable.retryBucket, retryOn { return Theme.gold }
         if fever { return i == 0 || i == 12 ? Theme.neon : Theme.gold }
         switch i {
         case 0, 12: return Theme.neon
@@ -240,18 +258,26 @@ struct PlinkoView: View {
         }
     }
 
+    /// BONUS 보드(그 레벨 공이 날고 있는 동안 포함)의 가운데 칸은 RETRY
+    private var retryOn: Bool { table.boardLevel >= PlinkoTable.bonusLevel }
+
     private func bucket(_ i: Int, t: Int, fever: Bool) -> some View {
         let tc = bucketTone(i, fever: fever)
+        let retry = i == PlinkoTable.retryBucket && retryOn
+        // RETRY 칸이 반짝이며 생긴다
+        let sparkle = retry && t <= table.retrySparkleUntil && phase(t, 2)
         let f = table.bucketFlash[i]
-        let edge = i == 0 || i == 12 || i == 1 || i == 11
+        let filled = f != nil || sparkle
+        let edge = i == 0 || i == 12 || i == 1 || i == 11 || retry
         let hot = f.map { $0.tier == .big || $0.tier == .max } ?? false
-        let label = fever ? PlinkoTable.feverLabels[i] : PlinkoTable.bucketLabels[i]
+        let label = retry ? "RE" : fever ? PlinkoTable.feverLabels[i] : PlinkoTable.bucketLabels[i]
         return Text(label)
             .font(Fonts.small())
-            .foregroundStyle(f != nil ? Theme.outline : tc)
+            .foregroundStyle(filled ? Theme.outline : tc)
             .frame(width: 20, height: 20)
-            .background(f != nil ? tc : Theme.outline)
-            .overlay(Rectangle().strokeBorder(f != nil || edge ? tc : Theme.line, lineWidth: 2))
+            .background(filled ? tc : Theme.outline)
+            .overlay(Rectangle().strokeBorder(filled || edge ? tc : Theme.line, lineWidth: 2))
+            .accessibilityLabel(retry ? "RETRY 칸" : label)
             .glow(hot ? tc : .clear)
             .position(x: CGFloat(PlinkoTable.x(2 * i - 12)), y: CGFloat(PlinkoTable.bucketY + 10))
     }
@@ -271,8 +297,8 @@ struct PlinkoView: View {
 
     private func feverBar(_ f: PlinkoTable.FeverRun, t: Int) -> some View {
         let c = phase(t, 3) ? Theme.neon : Theme.gold
-        // 모아 둔 4·2·9는 FEVER 내내 켜 두고, 끝나면 6틱마다 하나씩 끈다 (FEVER가 나면 0부터)
-        let lit = f.endAt.map { max(0, table.letters - (t - $0) / 6) } ?? table.letters
+        // 모아 둔 B·O·N·U·S는 FEVER 내내 켜 두고, BONUS였으면 끝난 뒤 S→U→N→O→B로 6틱마다 하나씩 끈다
+        let lit = f.endAt.map { f.nextLetters == 0 ? max(0, table.letters - (t - $0) / 6) : table.letters } ?? table.letters
         return HStack(spacing: 6) {
             HStack(spacing: 2) {
                 ForEach(0..<PlinkoTable.letterChars.count, id: \.self) { i in
@@ -291,31 +317,41 @@ struct PlinkoView: View {
         .position(x: boardW / 2, y: 10)
     }
 
-    /// 4·2·9 글자 = 보드 레벨. FEVER가 아닌 포켓마다 하나 켜지며 핀이 늘고, 셋 다 켜지면 HOT(다음 포켓까지).
-    /// HOT 중엔 세 칸이 네온·골드로 번갈아 깜빡이고 옆에 `HOT`
+    /// B·O·N·U·S 글자 = 보드 레벨. 포켓마다 하나 켜지며 핀이 늘고, 다 켜지면 BONUS(다음 포켓까지).
+    /// BONUS 중엔 다섯 칸을 골드로 채우고 바깥을 전구 점이 6틱마다 한 칸씩 돈다
     private func letterRow(t: Int) -> some View {
-        let ready = table.hot
-        let readyTone = phase(t, 3) ? Theme.neon : Theme.gold
-        return HStack(spacing: 4) {
-            HStack(spacing: 2) {
-                ForEach(0..<PlinkoTable.letterChars.count, id: \.self) { i in
-                    let lit = i < table.letters
-                    let flashing = table.letterFlash.map { $0.index == i && t <= $0.until } ?? false
-                    letterBox(i, lit: lit, filled: flashing && phase(t, 2), glow: flashing || ready,
-                              tone: ready && !flashing ? readyTone : Theme.gold)
+        let bonus = table.bonus
+        let chase = table.bonusChase
+        let lit = table.litLetters
+        let n = PlinkoTable.letterChars.count
+        return HStack(spacing: 2) {
+            ForEach(0..<n, id: \.self) { i in
+                let flashing = table.letterFlash.map { $0.index == i && t <= $0.until } ?? false
+                if let chase {
+                    // 진입: 한 칸씩 번쩍 (두 바퀴)
+                    letterBox(i, lit: true, filled: chase == i, glow: chase == i,
+                              tone: chase == i ? Theme.goldLight : Theme.gold)
+                } else if bonus {
+                    letterBox(i, lit: true, filled: true, glow: true)
+                } else {
+                    letterBox(i, lit: i < lit, filled: flashing && phase(t, 2), glow: flashing)
                 }
             }
-            if ready {
-                Text("HOT").font(Fonts.small()).foregroundStyle(readyTone).glow(readyTone, radius: 2)
+        }
+        .padding(3)
+        .background {
+            if bonus, chase == nil {
+                BulbRing(width: n * 14 + (n - 1) * 2 + 6, height: 20, step: table.reduced ? nil : t / 6,
+                         base: .clear, lit: Theme.gold, unlit: Theme.bulbOff)
             }
         }
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ready ? "4·2·9 HOT · 다음 포켓까지" : "4·2·9 글자 \(table.letters)개")
-        .position(x: 6 + (ready ? 37 : 23), y: 10)
+        .accessibilityLabel(bonus ? "BONUS · 다음 포켓까지" : "B·O·N·U·S 글자 \(table.letters)개")
+        .position(x: CGFloat(5 + (n * 14 + (n - 1) * 2 + 6) / 2), y: 11)
     }
 
-    /// 4·2·9 글자 한 칸 (14×14). 켜지면 tone(기본 골드), filled면 그 색으로 채워 반짝
+    /// B·O·N·U·S 글자 한 칸 (14×14). 켜지면 tone(기본 골드), filled면 그 색으로 채운다 (글씨는 어둡게)
     private func letterBox(_ i: Int, lit: Bool, filled: Bool, glow: Bool, tone: Color = Theme.gold) -> some View {
         Text(PlinkoTable.letterChars[i])
             .font(Fonts.small())
@@ -334,8 +370,26 @@ struct PlinkoView: View {
             titleTone = phase(t, 2) ? Theme.neon : Theme.gold
         }
         if r.doneAt != nil {
-            title = r.fever ? "FEVER!" : r.hotEnd ? "HOT 끝 · 20% 환급" : "글자 하나 · 20% 환급"
-            titleTone = r.fever ? Theme.neon : Theme.muted
+            switch r.prize {
+            case .fever:
+                title = "FEVER!"
+                titleTone = Theme.neon
+            case .seven:
+                title = "777 · ×5 +" + PlinkoTable.fmt(r.win)
+                titleTone = Theme.gold
+            case .bar:
+                title = "BAR · ×2 +" + PlinkoTable.fmt(r.win)
+                titleTone = Theme.cream
+            case nil:
+                title = r.bonusStart ? "BONUS!" : r.bonusEnd ? "BONUS 끝" : "글자 하나"
+                titleTone = r.bonusStart ? Theme.gold : Theme.muted
+            }
+        }
+        // 맞춘 세 칸을 채운다: FEVER·777 골드, BAR 크림
+        let fill: Color? = switch r.prize {
+        case .fever, .seven: Theme.gold
+        case .bar: Theme.cream
+        case nil: nil
         }
         return VStack(spacing: 4) {
             Text(title).font(Fonts.small()).foregroundStyle(titleTone)
@@ -343,14 +397,14 @@ struct PlinkoView: View {
                 ForEach(0..<3, id: \.self) { i in
                     let stopped = t >= r.stops[i]
                     let sym = stopped ? r.result[i] : PlinkoTable.reelSymbols[(t + i * 2) % PlinkoTable.reelSymbols.count]
-                    let hot = stopped && r.doneAt != nil && r.fever
+                    let hot = stopped && r.doneAt != nil ? fill : nil
                     let slow = i == 2 && r.reach && !stopped
                     Text(sym)
                         .font(Fonts.bold())
-                        .foregroundStyle(hot ? Theme.outline : stopped ? (sym == "429" ? Theme.neon : Theme.cream) : Theme.dim)
+                        .foregroundStyle(hot != nil ? Theme.outline : stopped ? (sym == "429" ? Theme.neon : sym == "7" ? Theme.gold : Theme.cream) : Theme.dim)
                         .frame(width: 32, height: 22)
-                        .background(hot ? Theme.gold : Theme.panel)
-                        .overlay(Rectangle().strokeBorder(hot ? Theme.gold : slow ? Theme.neon : Theme.line, lineWidth: 2))
+                        .background(hot ?? Theme.panel)
+                        .overlay(Rectangle().strokeBorder(hot ?? (slow ? Theme.neon : Theme.line), lineWidth: 2))
                         .glow(slow ? Theme.neon : .clear)
                         .offset(y: stopped ? 0 : (t % 2 == 0 ? -2 : 2))
                 }
@@ -368,6 +422,7 @@ struct PlinkoView: View {
         let col: Color = switch b.kind {
         case .max: blink ? Theme.neon : Theme.gold
         case .fever: blink ? Theme.neon : Theme.cream
+        case .bonus: Theme.gold
         default: Theme.gold
         }
         return VStack(spacing: 4) {
@@ -379,7 +434,8 @@ struct PlinkoView: View {
         .background(Theme.outline)
         .overlay(Rectangle().strokeBorder(col, lineWidth: 2))
         .glow(col, radius: 6, strong: true)
-        .position(x: boardW / 2, y: 64 + 24)
+        // BONUS 배너는 조금 위에: 깔때기 핀(4줄)이 반짝이며 생기는 게 보이게
+        .position(x: boardW / 2, y: b.kind == .bonus ? 58 : 64 + 24)
     }
 
     // MARK: - 조작
@@ -513,5 +569,44 @@ struct PlinkoView: View {
             .accessibilityLabel("DROP")
             .accessibilityAddTraits(.isButton)
         }
+    }
+}
+
+/// 전구 점 테두리 (2×2 점, 4pt 간격). `step`마다 밝은 점이 시계 방향으로 한 칸씩 돈다. nil이면 다 켠 채 (동작 줄이기)
+struct BulbRing: View {
+    let width: Int
+    let height: Int
+    let step: Int?
+    /// 점 사이 바탕 (테두리 선)
+    let base: Color
+    let lit: Color
+    let unlit: Color
+
+    var body: some View {
+        Canvas { ctx, _ in
+            func rect(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ c: Color) {
+                ctx.fill(Path(CGRect(x: x, y: y, width: w, height: h)), with: .color(c))
+            }
+            rect(0, 0, width, 2, base)
+            rect(0, height - 2, width, 2, base)
+            rect(0, 0, 2, height, base)
+            rect(width - 2, 0, 2, height, base)
+            for (k, p) in Self.points(width: width, height: height).enumerated() {
+                let on = step.map { (k - $0 % 3 + 3) % 3 == 0 } ?? true
+                rect(p.x, p.y, 2, 2, on ? lit : unlit)
+            }
+        }
+        .frame(width: CGFloat(width), height: CGFloat(height))
+        .allowsHitTesting(false)
+    }
+
+    /// 왼쪽 위에서 시계 방향으로 4pt마다
+    static func points(width w: Int, height h: Int) -> [(x: Int, y: Int)] {
+        var out: [(x: Int, y: Int)] = []
+        for x in stride(from: 0, to: w - 2, by: 4) { out.append((x, 0)) }
+        for y in stride(from: 0, to: h - 2, by: 4) { out.append((w - 2, y)) }
+        for x in stride(from: w - 2, to: 0, by: -4) { out.append((x, h - 2)) }
+        for y in stride(from: h - 2, to: 0, by: -4) { out.append((0, y)) }
+        return out
     }
 }

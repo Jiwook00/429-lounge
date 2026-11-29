@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""429 드롭 환수율 계산기 (ADR-0018, ADR-0019).
+"""429 드롭 환수율 계산기 (ADR-0018, ADR-0019, ADR-0026).
 
-공이 서로 영향을 주지 않으므로 (줄, 칸, 분열 여부) 위의 DP로 공 하나의 기대값을 정확히 계산한다.
-4·2·9 글자(보드 레벨 0~3)는 포켓 사이에만 바뀌는 상태다. 레벨마다 핀이 다르므로 레벨별로 DP를 돌리고,
-포켓 사이 구간의 장기 비율(레벨마다 포켓까지의 기대 판 수가 같다)로 평균을 낸다.
+공이 서로 영향을 주지 않으므로 (줄, 칸, 분열 여부, 재시도 여부) 위의 DP로 공 하나의 기대값을 정확히 계산한다.
+B·O·N·U·S 글자(보드 레벨 0~5)는 포켓 사이에만 바뀌는 상태다. 레벨마다 핀이 다르므로 레벨별로 DP를 돌리고,
+포켓 사이 구간의 장기 비율(레벨마다 포켓까지 기대 공 수 = 1 / 포켓 확률)로 평균을 낸다.
 `--mc N`을 주면 같은 규칙으로 공 N개를 레벨까지 이어서 굴려 DP와 비교하고 결과 분포를 찍는다.
 수치를 바꾸면 서버 마이그레이션(`plinko_*`)과 docs/chip-economy.md도 같이 고친다.
 
@@ -15,39 +15,46 @@ import random
 import sys
 
 ROWS = 12                       # 핀 줄 수. 줄 r에는 핀 r+3개, 칸 번호 j는 -(r+2)..(r+2) 짝수 간격
-BUCKETS = [16, 5, 2, 1.4, 0.8, 0.5, 0.3, 0.5, 0.8, 1.4, 2, 5, 16]  # 건 칩 포함 배수
+BUCKETS = [16, 5, 2, 1.5, 0.8, 0.5, 0.3, 0.5, 0.8, 1.5, 2, 5, 16]  # 건 칩 포함 배수
 GOLD_BONUS = 0.3                # 골드 핀: 맞은 공의 최종 배수 +0.3
-# 보드 레벨(= 켜진 글자 수)마다 핀. 레벨이 오르면 앞 레벨 핀에 더해진다. FEVER 공은 늘 레벨 0 핀
-GOLD_BY_LEVEL = [
-    {(8, 4), (8, -4)},                       # 기본
-    {(6, 6), (6, -6)},                       # 4
-    set(),                                   # 4·2
-    {(9, 5), (9, -5), (7, 3), (7, -3)},      # 4·2·9 HOT
+
+
+def pair(r, j):
+    return {(r, j), (r, -j)}
+
+
+# 보드 레벨(= 켜진 글자 수)마다 더해지는 핀. 레벨이 오르면 앞 레벨 핀에 더해진다.
+# FEVER 공도 그 판의 보드 그대로 (ADR-0026). 포켓만 FEVER 공을 잡지 않는다.
+STAGES = [
+    {'gold': pair(8, 4), 'split': pair(10, 8)},  # 기본
+    {'gold': pair(8, 8)},                         # B
+    {'split': pair(11, 9)},                       # O: 파란 분열
+    {'bump': pair(10, 10)},                       # N: 초록 범퍼 (바깥으로)
+    {'gold': pair(7, 7)},                         # U
+    {'funnel': pair(4, 2), 'retry': {6}},         # S = BONUS: 깔때기 (안쪽으로) + 가운데 칸 RETRY
 ]
-SPLIT_BY_LEVEL = [
-    {(10, 8), (10, -8)},                     # 기본. 분열은 공 하나당 한 번, FEVER 공은 분열하지 않음
-    set(),
-    {(9, 7), (9, -7)},                       # 4·2: 파란 분열 핀
-    set(),
-]
-LEVELS = len(GOLD_BY_LEVEL)     # 0~3. 3(HOT)은 다음 포켓에서 0으로
-POCKET = (6, 0)                 # 스타트 포켓
+LABELS = ['기본', 'B', 'BO', 'BON', 'BONU', 'BONUS']
+LEVELS = len(STAGES)            # 0~5. 5(BONUS)는 다음 포켓에서 0으로
+POCKET = (6, 0)                 # 스타트 포켓. 첫 공만 잡는다 (FEVER 공·RETRY 공은 지나간다)
 POCKET_CATCH = {'none': 0.0700, 'good': 0.0730, 'perfect': 0.0761}  # 등급별 포켓이 공을 잡을 확률
 VIP_CATCH = 0.0424              # VIP HOUR(황금 칩 유효 시간)엔 포켓 입구가 이만큼 넓다
-FEVER_ODDS = 1 / 8              # 포켓에 들어간 뒤 FEVER(429 429 429) 확률
-REFUND = 0.2                    # FEVER가 아니면 건 칩의 20% 환급
+FEVER_ODDS = [1 / 12, 1 / 12, 1 / 11, 1 / 11, 1 / 10, 1 / 4]  # 레벨별 포켓 → FEVER(429 429 429)
+PRIZES = [(1 / 8, 5), (1 / 4, 2)]  # 포켓 → 777 ×5, BAR BAR BAR ×2 (FEVER가 아닐 때의 확률이 아니라 전체 확률)
 FEVER_BALLS = 40
 FEVER_MULT = 1.5
 STAKES = [10, 50, 100, 200]
 # 레인: 왼쪽·오른쪽 레인 공은 입구 가이드 핀(0, ±2)에 맞아 안쪽 (1, ∓1)로 간다.
-# 가운데 레인 공은 (0, 0)에서 무작위. 그래서 세 레인의 기대값이 같다.
+# 가운데 레인 공은 (0, 0)에서 무작위. 그래서 세 레인의 기대값이 같다. RETRY 공은 가운데 레인에서 다시 떨어진다.
 LANES = {'L': [(-1, 1.0)], 'C': [(-1, 0.5), (1, 0.5)], 'R': [(1, 1.0)]}
 
 
+def sign(x):
+    return (x > 0) - (x < 0)
+
+
 def pins(level):
-    gold = set().union(*GOLD_BY_LEVEL[:level + 1])
-    split = set().union(*SPLIT_BY_LEVEL[:level + 1])
-    return gold, split
+    keys = ('gold', 'split', 'bump', 'funnel', 'retry')
+    return {k: set().union(*(s.get(k, set()) for s in STAGES[:level + 1])) for k in keys}
 
 
 def final_bucket(j, d):
@@ -59,129 +66,192 @@ def final_bucket(j, d):
     return (jf + 12) // 2
 
 
-def solver(fever, catch, pocket_value, level=0):
-    gold, split = pins(0 if fever else level)
+def directions(p, r, j):
+    """핀에서 공이 갈 방향과 확률. 범퍼는 바깥, 깔때기는 안쪽으로 정해져 있다."""
+    if (r, j) in p['bump']:
+        return [(sign(j), 1.0)]
+    if (r, j) in p['funnel']:
+        return [(-sign(j), 1.0)]
+    return [(1, 0.5), (-1, 0.5)]
+
+
+def solver(fever, catch, pocket_value, level):
+    p = pins(level)
+    mult = FEVER_MULT if fever else 1
 
     @lru_cache(None)
-    def V(r, j, split_used):
-        """(r, j) 핀에 닿은 공 하나의 (기대 배수, 칸에 떨어지는 공 수 기대값)."""
-        if (r, j) == POCKET and not fever and catch > 0:
-            v, c = bounce(r, j, split_used)
+    def V(r, j, split_used, retried):
+        """(r, j) 핀에 닿은 공 하나의 (기대 배수, 칸에 떨어지는 공 수 기대값). 골드는 공 수에 곱해 더한다."""
+        if (r, j) == POCKET and not fever and not retried and catch > 0:
+            v, c = bounce(r, j, split_used, retried)
             return (catch * pocket_value + (1 - catch) * v, (1 - catch) * c)
-        return bounce(r, j, split_used)
+        return bounce(r, j, split_used, retried)
 
-    def child(r, j, d, s):
+    def land(j, d, retried):
+        b = final_bucket(j, d)
+        if b in p['retry'] and not retried:
+            return start(True)
+        return (BUCKETS[b] * mult, 1.0)
+
+    def child(r, j, d, s, retried):
         if r == ROWS - 1:
-            return (BUCKETS[final_bucket(j, d)] * (FEVER_MULT if fever else 1), 1.0)
-        return V(r + 1, j + d, s)
+            return land(j, d, retried)
+        return V(r + 1, j + d, s, retried)
 
-    def bounce(r, j, s):
-        if (r, j) in split and not s and not fever:
-            a, b = child(r, j, 1, True), child(r, j, -1, True)
+    def bounce(r, j, s, retried):
+        if (r, j) in p['split'] and not s:
+            a, b = child(r, j, 1, True, retried), child(r, j, -1, True, retried)
             val, cnt = a[0] + b[0], a[1] + b[1]
         else:
-            a, b = child(r, j, 1, s), child(r, j, -1, s)
-            val, cnt = 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])
-        if (r, j) in gold:
+            val = cnt = 0.0
+            for d, q in directions(p, r, j):
+                x = child(r, j, d, s, retried)
+                val, cnt = val + q * x[0], cnt + q * x[1]
+        if (r, j) in p['gold']:
             val += GOLD_BONUS * cnt
         return (val, cnt)
 
-    def lane(name):
-        return sum(p * V(1, j, False)[0] for j, p in LANES[name])
+    @lru_cache(None)
+    def start(retried, lane='C'):
+        val = cnt = 0.0
+        for j, q in LANES[lane]:
+            x = V(1, j, False, retried)
+            val, cnt = val + q * x[0], cnt + q * x[1]
+        return (val, cnt)
 
+    @lru_cache(None)
+    def reach(r, j):
+        if (r, j) == POCKET:
+            return 1.0
+        if r >= POCKET[0]:
+            return 0.0
+        return sum(q * reach(r + 1, j + d) for d, q in directions(p, r, j))
+
+    def lane(name):
+        return start(False, name)[0]
+
+    lane.reach = sum(q * reach(1, j) for j, q in LANES['C'])
     return lane
 
 
-def fever_ball():
-    lane = solver(True, 0, 0)
+def fever_ball(level):
+    lane = solver(True, 0, 0, level)
     return sum(lane(n) for n in LANES) / len(LANES)
 
 
-def pocket_value():
-    return FEVER_ODDS * FEVER_BALLS * fever_ball() + (1 - FEVER_ODDS) * REFUND
+def pocket_value(level):
+    f = FEVER_ODDS[level]
+    return f * FEVER_BALLS * fever_ball(level) + sum(q * m for q, m in PRIZES)
 
 
-def level_share():
-    """포켓 사이 구간의 레벨 비율. 포켓마다 1/8 FEVER면 0, 아니면 한 칸 오르고 HOT(3)은 0으로."""
-    stay = 1 - FEVER_ODDS
-    raw = [stay ** k for k in range(LEVELS)]
-    return [x / sum(raw) for x in raw]
+def catch_of(grade, vip):
+    return POCKET_CATCH[grade] + (VIP_CATCH if vip else 0)
 
 
 def by_level(grade='none', vip=False, lane='C'):
-    pv = pocket_value()
-    q = POCKET_CATCH[grade] + (VIP_CATCH if vip else 0)
-    return [solver(False, q, pv, lv)(lane) for lv in range(LEVELS)]
+    q = catch_of(grade, vip)
+    return [solver(False, q, pocket_value(lv), lv)(lane) for lv in range(LEVELS)]
+
+
+def level_share(grade='none', vip=False):
+    """포켓 사이 구간의 레벨 비율(공 수 기준). 포켓마다 한 칸, BONUS(5)는 0으로."""
+    q = catch_of(grade, vip)
+    raw = [1 / (solver(False, q, 0, lv).reach * q) for lv in range(LEVELS)]
+    return [x / sum(raw) for x in raw], raw
 
 
 def flat(grade='none', vip=False, lane='C'):
-    return sum(s * r for s, r in zip(level_share(), by_level(grade, vip, lane)))
+    share, _ = level_share(grade, vip)
+    return sum(s * r for s, r in zip(share, by_level(grade, vip, lane)))
 
 
 def strategy(stakes, grade='none', vip=False):
     """레벨마다 다른 금액을 걸 때의 환수율 (칩 가중)."""
-    r, s = by_level(grade, vip), level_share()
+    r, (s, _) = by_level(grade, vip), level_share(grade, vip)
     return sum(s[k] * stakes[k] * r[k] for k in range(LEVELS)) / sum(s[k] * stakes[k] for k in range(LEVELS))
 
 
 def monte_carlo(n, grade='none', vip=False, seed=429):
+    """공 n개를 레벨을 이어 가며 굴린다. 반환: 공마다 (레벨, 지급 배수)."""
     rnd = random.Random(seed)
-    catch = POCKET_CATCH[grade] + (VIP_CATCH if vip else 0)
+    catch = catch_of(grade, vip)
     level = 0
 
-    def run(lane, fever, lv):
-        nonlocal level
-        gold, split = pins(0 if fever else lv)
-        js, ps = zip(*LANES[lane])
-        start = rnd.choices(js, ps)[0]
-        stack, pay = [(1, start, 0.0, False)], 0.0
-        while stack:
-            r, j, g, s = stack.pop()
-            while True:
-                if (r, j) == POCKET and not fever and rnd.random() < catch:
-                    if rnd.random() < FEVER_ODDS:
-                        level = 0
-                        pay += sum(run(rnd.choice('LCR'), True, 0) for _ in range(FEVER_BALLS))
-                    else:
-                        level = 0 if level == LEVELS - 1 else level + 1
-                        pay += REFUND
-                    break
-                if (r, j) in gold:
-                    g += GOLD_BONUS
-                d = 1 if rnd.random() < 0.5 else -1
-                if (r, j) in split and not s and not fever:
-                    s = True
-                    if r == ROWS - 1:
-                        pay += BUCKETS[final_bucket(j, -d)] + g
-                    else:
-                        stack.append((r + 1, j - d, g, True))
+    def ball(p, r, j, fever, gold, split_used, retried, mult):
+        """공 하나(분열·RETRY 포함)를 굴려 (지급, 포켓에 잡혔는지)."""
+        pay = 0.0
+        while True:
+            if (r, j) == POCKET and not fever and not retried and rnd.random() < catch:
+                return pay, True
+            if (r, j) in p['gold']:
+                gold += GOLD_BONUS
+            ds = directions(p, r, j)
+            d = ds[0][0] if len(ds) == 1 else (1 if rnd.random() < 0.5 else -1)
+            if (r, j) in p['split'] and not split_used:
+                split_used = True
                 if r == ROWS - 1:
-                    pay += BUCKETS[final_bucket(j, d)] * (FEVER_MULT if fever else 1) + g
-                    break
-                r, j = r + 1, j + d
-        return pay
+                    pay += finish(p, j, -d, fever, gold, retried, mult)
+                else:
+                    pay += ball(p, r + 1, j - d, fever, gold, True, retried, mult)[0]
+            if r == ROWS - 1:
+                return pay + finish(p, j, d, fever, gold, retried, mult), False
+            r, j = r + 1, j + d
 
-    return [run('C', False, level) for _ in range(n)]
+    def finish(p, j, d, fever, gold, retried, mult):
+        b = final_bucket(j, d)
+        if b in p['retry'] and not retried:
+            start = rnd.choice([-1, 1])
+            return ball(p, 1, start, fever, gold, False, True, mult)[0]
+        return BUCKETS[b] * mult + gold
+
+    out = []
+    for _ in range(n):
+        lv = level
+        p = pins(lv)
+        pay, caught = ball(p, 1, rnd.choice([-1, 1]), False, 0.0, False, False, 1)
+        if caught:
+            x = rnd.random()
+            f = FEVER_ODDS[lv]
+            if x < f:
+                for _ in range(FEVER_BALLS):
+                    lane = rnd.choice('LCR')
+                    js, ps = zip(*LANES[lane])
+                    pay += ball(p, 1, rnd.choices(js, ps)[0], True, 0.0, False, False, FEVER_MULT)[0]
+            else:
+                x -= f
+                for q, m in PRIZES:
+                    if x < q:
+                        pay += m
+                        break
+                    x -= q
+            level = 0 if lv == LEVELS - 1 else lv + 1
+        out.append((lv, pay))
+    return out
 
 
 if __name__ == '__main__':
-    share = level_share()
-    print('레벨 비율 ' + '  '.join(f'L{k} {s * 100:.1f}%' for k, s in enumerate(share)))
+    share, lens = level_share()
+    print('레벨 비율 ' + '  '.join(f'{LABELS[k]} {s * 100:.1f}%' for k, s in enumerate(share))
+          + f'  | BONUS 한 바퀴 공 {sum(lens):.0f}개, BONUS 평균 {lens[-1]:.0f}발')
     for vip in (False, True):
         print('VIP HOUR' if vip else '평소')
         for g in POCKET_CATCH:
             rows = by_level(g, vip)
-            print(f'  {g:<8} ' + '  '.join(f'L{k} {v * 100:6.2f}%' for k, v in enumerate(rows))
+            print(f'  {g:<8} ' + '  '.join(f'{LABELS[k]} {v * 100:6.2f}%' for k, v in enumerate(rows))
                   + f'  | 같은 금액 {flat(g, vip) * 100:6.2f}%  (레인 L {flat(g, vip, "L") * 100:.2f}%)')
-    print(f'FEVER 공 하나 기대 배수 {fever_ball():.4f} (FEVER 한 번 약 {FEVER_BALLS * fever_ball():.1f}배), 포켓 가치 {pocket_value():.4f}')
+    print('FEVER 한 번 ' + '  '.join(f'{LABELS[k]} {FEVER_BALLS * fever_ball(k):.1f}배' for k in range(LEVELS)))
     lo, hi = STAKES[0], STAKES[-1]
-    print(f'금액 바꾸기: {lo} → HOT {hi} {strategy([lo, lo, lo, hi]) * 100:.2f}%, '
-          f'{lo} → 4·2부터 {hi} {strategy([lo, lo, hi, hi]) * 100:.2f}%, 50 → HOT {hi} {strategy([50, 50, 50, hi]) * 100:.2f}%')
+    print(f'금액 바꾸기: {lo} → BONUS {hi} {strategy([lo] * 5 + [hi]) * 100:.2f}%, '
+          f'{lo} → BONU부터 {hi} {strategy([lo] * 4 + [hi, hi]) * 100:.2f}%, '
+          f'50 → BONUS {hi} {strategy([50] * 5 + [hi]) * 100:.2f}%')
     if '--mc' in sys.argv:
         n = int(sys.argv[sys.argv.index('--mc') + 1])
         for vip in (False, True):
-            pays = monte_carlo(n, vip=vip)
+            res = monte_carlo(n, vip=vip)
+            pays = [p for _, p in res]
             bands = [(0, 0.5), (0.5, 1), (1, 1.5), (1.5, 4), (4, 10), (10, 1e9)]
             dist = '  '.join(f'{lo:g}~{hi:g} {sum(lo <= p < hi for p in pays) / n * 100:.1f}%'.replace('~1e+09', '+')
                              for lo, hi in bands)
             print(f'MC {"VIP" if vip else "평소"} 가운데 {sum(pays) / n * 100:6.2f}%  {dist}')
+            per = [[p for lv, p in res if lv == k] for k in range(LEVELS)]
+            print('   레벨별 ' + '  '.join(f'{LABELS[k]} {sum(x) / max(1, len(x)) * 100:.1f}%' for k, x in enumerate(per)))
