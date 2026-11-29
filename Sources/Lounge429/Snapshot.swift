@@ -128,11 +128,12 @@ enum Snapshot {
                                            showHelp: table == "roulette-help"))
         } else if let table, table.hasPrefix("plinko") {
             // plinko-idle | -charging | -flying | -win | -big | -max | -pocket | -letters | -777 | -bar | -bonus-enter
-            // | -bonus (= -hot) | -retry | -bonus-end | -fever | -fever-end | -vip
+            // | -bonus (= -hot) | -retry | -bonus-end | -fever | -fever-end | -vip | -help (설명 카드, 뒤는 idle)
             let vip = locked || table == "plinko-vip"
-            let plinko = fakePlinko(store: store, me: me, mode: table)
+            let plinko = fakePlinko(store: store, me: me, mode: table == "plinko-help" ? "plinko-idle" : table)
             plinko.vip = vip
-            content = AnyView(PlinkoView(table: plinko, chips: store.chips, golden: vip ? 3 : store.golden(), vip: vip))
+            content = AnyView(PlinkoView(table: plinko, chips: store.chips, golden: vip ? 3 : store.golden(), vip: vip,
+                                         showHelp: table == "plinko-help"))
         } else if let table, table.hasPrefix("slot") {
             let chips = ["slot-low", "slot-golden"].contains(table) ? 420 : store.chips
             let golden = ["slot-quick", "slot-edit", "slot-golden"].contains(table) ? 1 : store.golden()
