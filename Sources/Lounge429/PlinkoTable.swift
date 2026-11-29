@@ -214,6 +214,8 @@ final class PlinkoTable {
     }
 
     /// 떠 있는 공 수 (분열·FEVER 공은 한 판으로 센다). 최대 5
+    var playingRecordAnimation: Bool { !queue.isEmpty || !drops.isEmpty }
+
     var inFlight: Int { queue.count + drops.filter { $0.liveBalls > 0 || $0.reelPending }.count }
     var feverActive: Bool { fever != nil || drops.contains { $0.feverPending } }
 

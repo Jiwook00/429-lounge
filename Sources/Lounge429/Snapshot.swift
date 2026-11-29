@@ -141,7 +141,10 @@ enum Snapshot {
         }
 
         let framed = table == "readme" ? content : AnyView(content.padding(8).background(Color(white: 0.3)))
-        let renderer = ImageRenderer(content: framed.environment(\.snapshotting, true))
+        let record = WeeklyGameRecord(name: "새벽에커피마시는모카", payout: 429_000, stake: 1_000, golden: 0)
+        let renderer = ImageRenderer(content: framed.environment(\.snapshotting, true)
+            .environment(\.recordPreview, table == "slot-record-empty" ? nil : record)
+            .environment(\.recordHelpPreview, table == "slot-record-hover"))
         renderer.scale = 2
         guard let image = renderer.nsImage,
               let tiff = image.tiffRepresentation,

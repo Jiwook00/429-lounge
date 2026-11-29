@@ -27,6 +27,7 @@ struct PlinkoView: View {
         let shake = table.shakeOffset
         VStack(spacing: 10) {
             topBar(fever: fever)
+            WeeklyRecordStrip(game: "plinko", holding: table.playingRecordAnimation)
             board(t: t, fever: fever)
             controls
             dropButton

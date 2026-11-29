@@ -600,3 +600,17 @@ public struct PixelBoardState: Decodable, Sendable, Equatable {
         self.pixels = pixels; self.painters = painters; self.status = status
     }
 }
+
+public struct WeeklyGameRecord: Decodable, Sendable {
+    public let name: String
+    public let payout: Int64
+    public let stake: Int64
+    public let golden: Int64
+
+    public init(name: String, payout: Int64, stake: Int64, golden: Int64) {
+        self.name = name
+        self.payout = payout
+        self.stake = stake
+        self.golden = golden
+    }
+}

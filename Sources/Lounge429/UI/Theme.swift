@@ -50,7 +50,7 @@ extension View {
 enum Fonts {
     static func body(_ scale: CGFloat = 1) -> Font { .custom("Galmuri11-Regular", fixedSize: 12 * scale) }
     static func bold(_ scale: CGFloat = 1) -> Font { .custom("Galmuri11-Bold", fixedSize: 12 * scale) }
-    static func small() -> Font { .custom("Galmuri9-Regular", fixedSize: 10) }
+    static func small(_ scale: CGFloat = 1) -> Font { .custom("Galmuri9-Regular", fixedSize: 10 * scale) }
     static func mono(_ scale: CGFloat = 1) -> Font { .custom("GalmuriMono11-Regular", fixedSize: 12 * scale) }
 
     static func register() {

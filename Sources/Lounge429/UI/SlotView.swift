@@ -22,6 +22,7 @@ struct SlotView: View {
             let balance = machine.pendingChips ?? chips
             VStack(spacing: 10) {
                 topBar
+                WeeklyRecordStrip(game: "slot", holding: machine.isSpinning(at: t) || fxActive(at: t))
                 machineView(t)
                 resultLine(t)
                 paytable
