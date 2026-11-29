@@ -14,9 +14,10 @@ enum WhatsNew {
     static let notes: [ReleaseNote] = [
         ReleaseNote(version: "0.19.0",
                     lines: [
-                        "429 드롭: 포켓마다 B·O·N·U·S가 켜져요. 다 켜지면 BONUS 보드",
-                        "BONUS 땐 가운데 칸이 RETRY, 한 번 더 떨어져요",
-                        "포켓 777이면 ×5, BAR면 ×2",
+                        "429 드롭: 포켓마다 B·O·N·U·S가 켜지고, 다 켜지면 BONUS 보드. 포켓 777은 ×5",
+                        "슬롯: 판돈을 1,000칩까지 직접 입력할 수 있어요",
+                        "라운지 랭킹에 이번 주 토큰 사용량 순위가 생겼어요 (설정에서 비공개 가능)",
+                        "게임 화면 위에 이번 주 최고 지급 기록이 떠요",
                     ],
                     game: Game.plinko.rawValue),
         ReleaseNote(version: "0.18.0",
