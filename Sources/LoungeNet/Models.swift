@@ -121,6 +121,16 @@ public struct Grant: Codable, Sendable {
     public let player: Player
 }
 
+public struct CouponCampaign: Decodable, Sendable {
+    public let id: String
+    public let title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
 // MARK: - 라운지 접속 (ADR-0008)
 
 /// 라운지에 있는 회원 한 명의 상태. Realtime Presence로 주고받는다.

@@ -22,6 +22,10 @@ struct LoungeView: View {
     var onTokenBoard: () async -> Void = {}
     var onReadTokenBoardVisibility: () async -> Void = {}
     var onToggleTokenBoardVisibility: () -> Void = {}
+    var onLoadCoupon: (() async -> CouponCampaign?)?
+    var onRedeemCoupon: ((String, String) async -> CouponFeedback)?
+    var previewCoupon: CouponCampaign?
+    var previewCouponFeedback: CouponFeedback?
     /// 지난주 내 순위 (칩 화면). 기록이 없으면 nil
     var lastWeekRank: Int?
     var dailyChipsAvailableAt: Date?
@@ -88,6 +92,7 @@ struct LoungeView: View {
     @AppStorage("whatsNewNewGames") private var whatsNewNewGames = ""
 
     @State private var settingsOpen = false
+    @State private var coupon: CouponCampaign?
     @Bindable private var audio = GameAudio.shared
 
     @ViewBuilder var body: some View {
@@ -156,9 +161,24 @@ struct LoungeView: View {
                     }
                     .task { await onReadTokenBoardVisibility() }
                 }
+                if online, let campaign = previewCoupon ?? coupon, let onRedeemCoupon {
+                    CouponView(title: campaign.title, redeem: { await onRedeemCoupon(campaign.id, $0) },
+                               previewFeedback: previewCouponFeedback)
+                        .id(campaign.id)
+                }
             }
             .font(Fonts.body()).buttonStyle(.plain)
             .padding(14).frame(width: Self.width).background(Theme.bg).foregroundStyle(Theme.cream)
+            .task(id: online && visible) {
+                coupon = nil
+                guard online, visible, let onLoadCoupon else { return }
+                while !Task.isCancelled {
+                    let active = await onLoadCoupon()
+                    guard !Task.isCancelled else { return }
+                    coupon = active
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
         } else {
             lobby
         }

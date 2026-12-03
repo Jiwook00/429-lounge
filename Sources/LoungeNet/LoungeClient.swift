@@ -420,6 +420,20 @@ public final class LoungeClient: Sendable {
         try await supabase.rpc("daily_bonus").execute().value
     }
 
+    public func activeCouponCampaign() async throws -> CouponCampaign? {
+        let campaigns: [CouponCampaign] = try await supabase.rpc("active_coupon_campaign").execute().value
+        return campaigns.first
+    }
+
+    public func redeemCoupon(campaignID: String, code: String) async throws -> Grant {
+        struct Params: Encodable { let p_campaign_id: String; let p_code: String }
+        do {
+            return try await supabase.rpc("redeem_coupon", params: Params(p_campaign_id: campaignID, p_code: code)).execute().value
+        } catch {
+            throw LoungeError.wrap(error)
+        }
+    }
+
     /// 오늘(로컬 날짜) 누적 fresh 토큰을 보내면 아직 안 받은 만큼만 칩으로 받는다
     public func claimTokens(day: Date, fresh: Int) async throws -> Grant {
         struct Params: Encodable { let p_day: String; let p_fresh: Int }

@@ -233,6 +233,29 @@ final class LoungeStore {
         }
     }
 
+    func activeCouponCampaign() async -> CouponCampaign? {
+        try? await net.activeCouponCampaign()
+    }
+
+    func redeemCoupon(_ campaignID: String, _ code: String) async -> CouponFeedback {
+        do {
+            let grant = try await net.redeemCoupon(campaignID: campaignID, code: code)
+            update(grant.player)
+            if grant.granted == 0 {
+                return .init(text: "이미 받은 쿠폰이에요")
+            }
+            return .init(text: "일반 칩 \(grant.granted.formatted(.number))개를 받았어요", received: true)
+        } catch LoungeError.server("invalid_coupon") {
+            return .init(text: "쿠폰 코드를 다시 확인해 주세요")
+        } catch LoungeError.server("coupon_expired") {
+            return .init(text: "사용 기한이 지난 쿠폰이에요")
+        } catch LoungeError.server("coupon_unavailable") {
+            return .init(text: "지금은 이 쿠폰을 받을 수 없어요")
+        } catch {
+            return .init(text: "쿠폰을 확인하지 못했어요. 다시 시도해 주세요")
+        }
+    }
+
     func refresh() async {
         let scanner = self.scanner
         var s = await Task.detached(priority: .utility) { scanner.scan() }.value

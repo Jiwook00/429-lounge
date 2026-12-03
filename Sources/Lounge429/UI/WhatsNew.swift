@@ -12,6 +12,8 @@ enum WhatsNew {
 
     /// 새 버전을 낼 때 여기에 한 줄 더한다 (회원에게 알릴 게 없으면 안 더해도 된다). 카피 톤은 DESIGN.md §11
     static let notes: [ReleaseNote] = [
+        ReleaseNote(version: "0.20.0",
+                    lines: ["쿠폰 사용 기간에는 설정에서 보상 칩을 받을 수 있어요"]),
         ReleaseNote(version: "0.19.1",
                     lines: [
                         "슬롯: VIP HOUR에도 429 한 개가 나오면 ×1.8을 받아요",

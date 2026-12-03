@@ -127,6 +127,8 @@ struct RootView: View {
                     onTokenBoard: store.loadTokenBoard,
                     onReadTokenBoardVisibility: store.loadTokenBoardVisibility,
                     onToggleTokenBoardVisibility: { Task { await store.toggleTokenBoardVisibility() } },
+                    onLoadCoupon: store.activeCouponCampaign,
+                    onRedeemCoupon: store.redeemCoupon,
                     lastWeekRank: store.lastWeekRank,
                     dailyChipsAvailableAt: store.dailyChipsAvailableAt,
                     ticketLabel: store.ticketLabel(at:),

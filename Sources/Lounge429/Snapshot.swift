@@ -41,9 +41,20 @@ enum Snapshot {
         if let table, ["ticket-ready", "ticket-result", "ticket-429"].contains(table) {
             let amount = table == "ticket-ready" ? nil : table == "ticket-429" ? 429 : 50
             content = AnyView(LuckyDrawView(chips: 120 + (amount ?? 0), number: 1, amount: amount))
-        } else if table == "settings" || table == "settings-token-private" {
+        } else if let table, table.hasPrefix("settings") {
+            let couponFeedback: CouponFeedback? = switch table {
+            case "settings-coupon-success": .init(text: "일반 칩 7,777개를 받았어요", received: true)
+            case "settings-coupon-duplicate": .init(text: "이미 받은 쿠폰이에요")
+            case "settings-coupon-invalid": .init(text: "쿠폰 코드를 다시 확인해 주세요")
+            case "settings-coupon-expired": .init(text: "사용 기한이 지난 쿠폰이에요")
+            default: nil
+            }
             content = AnyView(LoungeView(snapshot: usage, lastScan: .now, chips: store.chips,
-                                         online: true, tokenBoardVisible: table == "settings",
+                                         online: true, tokenBoardVisible: table != "settings-token-private",
+                                         onRedeemCoupon: { _, _ in .init(text: "") },
+                                         previewCoupon: table == "settings-coupon-hidden" ? nil :
+                                             .init(id: "preview", title: table == "settings-coupon-anniversary" ? "1주년 쿠폰" : "설문 보상 쿠폰"),
+                                         previewCouponFeedback: couponFeedback,
                                          name: "새벽코더", showSettings: true))
         } else if table == "readme" {
             // README 대표 이미지: 라운지 · 룰렛 · 슬롯을 나란히 (--locked와 같이 쓰면 VIP HOUR)
