@@ -162,7 +162,8 @@ struct LoungeView: View {
                     .task { await onReadTokenBoardVisibility() }
                 }
                 if online, let campaign = previewCoupon ?? coupon, let onRedeemCoupon {
-                    CouponView(title: campaign.title, redeem: { await onRedeemCoupon(campaign.id, $0) },
+                    CouponView(title: campaign.title, linkURL: campaign.linkURL,
+                               redeem: { await onRedeemCoupon(campaign.id, $0) },
                                previewFeedback: previewCouponFeedback)
                         .id(campaign.id)
                 }

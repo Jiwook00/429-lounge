@@ -124,10 +124,24 @@ public struct Grant: Codable, Sendable {
 public struct CouponCampaign: Decodable, Sendable {
     public let id: String
     public let title: String
+    private let linkURLString: String?
 
-    public init(id: String, title: String) {
+    enum CodingKeys: String, CodingKey {
+        case id, title
+        case linkURLString = "link_url"
+    }
+
+    public var linkURL: URL? {
+        guard let linkURLString, let parts = URLComponents(string: linkURLString),
+              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil else { return nil }
+        return parts.url
+    }
+
+    public init(id: String, title: String, linkURLString: String? = nil) {
         self.id = id
         self.title = title
+        self.linkURLString = linkURLString
     }
 }
 

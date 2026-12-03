@@ -53,7 +53,8 @@ enum Snapshot {
                                          online: true, tokenBoardVisible: table != "settings-token-private",
                                          onRedeemCoupon: { _, _ in .init(text: "") },
                                          previewCoupon: table == "settings-coupon-hidden" ? nil :
-                                             .init(id: "preview", title: table == "settings-coupon-anniversary" ? "1주년 쿠폰" : "설문 보상 쿠폰"),
+                                             .init(id: "preview", title: table == "settings-coupon-anniversary" ? "1주년 쿠폰" : "설문 보상 쿠폰",
+                                                   linkURLString: table == "settings-coupon-link" ? "https://example.com/survey" : nil),
                                          previewCouponFeedback: couponFeedback,
                                          name: "새벽코더", showSettings: true))
         } else if table == "readme" {

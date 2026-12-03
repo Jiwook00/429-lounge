@@ -7,6 +7,7 @@ struct CouponFeedback {
 
 struct CouponView: View {
     let title: String
+    let linkURL: URL?
     let redeem: (String) async -> CouponFeedback
     var previewFeedback: CouponFeedback?
 
@@ -18,6 +19,11 @@ struct CouponView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(Fonts.bold())
+            if let linkURL {
+                Link("설문 열기 ↗", destination: linkURL)
+                    .font(Fonts.small())
+                    .foregroundStyle(Theme.neon)
+            }
             HStack(spacing: 8) {
                 Group {
                     if snapshotting {
