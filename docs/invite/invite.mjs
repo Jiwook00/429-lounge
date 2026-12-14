@@ -47,4 +47,23 @@ if (typeof document !== "undefined") {
       }
     });
   }
+
+  const gameplay = document.querySelector(".gameplay video");
+  if (gameplay) {
+    // 브라우저가 두 영상 소스를 모두 재생할 수 없으면 GIF를 꺼낸다.
+    const gif = gameplay.querySelector("img");
+    const showGif = () => gameplay.replaceWith(gif);
+    gameplay.addEventListener("error", showGif, { once: true });
+    gameplay
+      .querySelector("source:last-of-type")
+      .addEventListener("error", showGif, {
+        once: true,
+      });
+    if (
+      gameplay.error ||
+      gameplay.networkState === gameplay.NETWORK_NO_SOURCE
+    ) {
+      showGif();
+    }
+  }
 }

@@ -26,7 +26,7 @@ jobs:
       - name: Stage static files
         run: |
           mkdir -p _site/invite
-          cp docs/invite/{index.html,invite.css,invite.mjs,lobby.png} _site/invite/
+          cp docs/invite/{index.html,invite.css,invite.mjs,lobby.png,slot-jackpot.{mp4,webm,png,gif}} _site/invite/
           cp Sources/Lounge429/Resources/Fonts/{Galmuri11.ttf,Galmuri11-Bold.ttf,Galmuri-OFL.md} _site/invite/
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'

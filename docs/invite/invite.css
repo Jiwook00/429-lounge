@@ -170,10 +170,11 @@ figure {
   margin-top: 20px;
   padding: 12px;
 }
-img {
+.gameplay video,
+.gameplay img {
   display: block;
   max-width: 100%;
-  width: 300px;
+  width: 356px;
   height: auto;
 }
 
@@ -196,7 +197,7 @@ article {
   border-top: 2px dashed var(--line);
   padding: 0 28px 22px;
   display: grid;
-  grid-template-columns: 1.25fr 1fr;
+  grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
