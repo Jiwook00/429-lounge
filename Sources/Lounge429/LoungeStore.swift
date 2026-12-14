@@ -117,10 +117,14 @@ final class LoungeStore {
         return RateLimitHit(hitAt: .now, resetsAt: reset, type: "five_hour")
     }()
 
+    /// install.sh가 남긴 초대 코드. 첫 실행 때 읽어 보관만 한다 (입력칸이 채워 쓰고, 자동 수령 없음)
+    var pendingInviteCode: String?
+
     init(live: Bool = true) {
         poker.store = self
         guard live else { return }
         IndianPokerTable.current = poker
+        pendingInviteCode = PendingInvite.read()
         Task {
             await connect()
             await poll()
