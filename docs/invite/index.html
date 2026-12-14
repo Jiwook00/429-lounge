@@ -90,14 +90,29 @@
                 </p>
               </aside>
             </div>
-            <figure>
-              <img
-                src="./lobby.png"
-                alt="지갑, 접속 현황, 게임 타일이 보이는 429 Lounge 앱 화면"
+            <figure class="gameplay">
+              <video
+                autoplay
+                muted
+                loop
+                playsinline
+                preload="none"
                 width="712"
-                height="928"
-              />
-              <figcaption>메뉴바에서 열리는 라운지</figcaption>
+                height="1040"
+                poster="./slot-jackpot.png"
+                aria-label="슬롯에서 잭팟에 당첨되는 플레이 영상"
+              >
+                <source src="./slot-jackpot.webm" type="video/webm" />
+                <source src="./slot-jackpot.mp4" type="video/mp4" />
+                <img
+                  src="./slot-jackpot.gif"
+                  alt="슬롯에서 잭팟에 당첨되는 장면"
+                  width="356"
+                  height="520"
+                  loading="lazy"
+                />
+              </video>
+              <figcaption>슬롯 잭팟 플레이</figcaption>
             </figure>
           </div>
         </article>
