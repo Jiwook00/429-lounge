@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="429 Lounge 초대 안내. Claude Code와 Codex 토큰으로 회원들과 짧은 카지노 게임을 즐겨요."
+    />
+    <title>429 Lounge 초대장</title>
+    <link rel="stylesheet" href="./invite.css" />
+    <script type="module" src="./invite.mjs"></script>
+  </head>
+  <body data-event-open="true">
+    <div class="wrap">
+      <header>
+        <a class="brand" href="https://github.com/Jiwook00/429-lounge"
+          >429 <span>LOUNGE</span></a
+        >
+        <a href="https://github.com/Jiwook00/429-lounge">GitHub 소스 ↗</a>
+      </header>
+      <main>
+        <article>
+          <div class="top">
+            <div>
+              <h1>429 Lounge 초대장</h1>
+              <p class="lead">
+                Claude Code·Codex 토큰을 칩으로 바꿔, 회원들과 짧은 카지노
+                게임을 즐기는 메뉴바 앱.
+              </p>
+            </div>
+            <div class="reward" id="invite-reward" hidden>
+              <div>
+                <strong>+10,000칩</strong>닉네임을 정하고 초대를 수령하면 두
+                사람에게 각각 지급
+              </div>
+              <div>초대 코드<br /><code id="invite-code"></code></div>
+            </div>
+            <p class="notice" id="event-closed" hidden>
+              이벤트가 끝났어요. 앱은 계속 설치할 수 있어요.
+            </p>
+            <p class="notice" id="invalid-code" hidden>
+              초대 코드 형식을 확인해 주세요. 일반 설치는 할 수 있어요.
+            </p>
+          </div>
+          <div class="body">
+            <div>
+              <section class="install" aria-labelledby="install-title">
+                <h2 id="install-title">macOS 14+에서 설치</h2>
+                <p>Claude Code나 Codex 채팅에 설치 요청을 붙여넣으세요.</p>
+                <div class="actions">
+                  <button type="button" data-copy="prompt" hidden>
+                    설치 요청 복사
+                  </button>
+                  <a
+                    href="https://github.com/Jiwook00/429-lounge/blob/main/docs/install.md"
+                    >설치 가이드</a
+                  >
+                </div>
+                <div class="actions terminal">
+                  <p>터미널에서 직접 설치</p>
+                  <button
+                    class="secondary"
+                    type="button"
+                    data-copy="command"
+                    hidden
+                  >
+                    명령 복사
+                  </button>
+                </div>
+                <code class="command" id="install-command"
+                  >curl -fsSL
+                  https://raw.githubusercontent.com/Jiwook00/429-lounge/main/scripts/install.sh
+                  | bash</code
+                >
+                <textarea
+                  id="copy-fallback"
+                  aria-label="복사할 텍스트"
+                  readonly
+                  hidden
+                ></textarea>
+                <p id="copy-status" role="status"></p>
+              </section>
+              <aside class="privacy">
+                <strong>함께 쓰는 라운지</strong>
+                <p>
+                  토큰 수만 읽고 대화는 보내지 않아요. 모든 회원이 같은
+                  라운지에서 닉네임과 토큰 순위를 볼 수 있어요. 토큰 순위 공개는
+                  설정에서 끌 수 있어요.
+                </p>
+              </aside>
+            </div>
+            <figure>
+              <img
+                src="./lobby.png"
+                alt="지갑, 접속 현황, 게임 타일이 보이는 429 Lounge 앱 화면"
+                width="712"
+                height="928"
+              />
+              <figcaption>메뉴바에서 열리는 라운지</figcaption>
+            </figure>
+          </div>
+        </article>
+      </main>
+      <footer>
+        <a href="./Galmuri-OFL.md">Galmuri · SIL OFL</a>
+        <a href="https://github.com/Jiwook00/429-lounge/releases/latest"
+          >릴리스 ↗</a
+        >
+      </footer>
+    </div>
+  </body>
+</html>
