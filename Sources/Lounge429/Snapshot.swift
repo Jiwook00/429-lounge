@@ -35,12 +35,27 @@ enum Snapshot {
         let me = Player(id: UUID(), name: "guest", chips: 1_250,
                         goldenChips: locked ? 3 : 0, goldenUntil: usage.lastLimitHit?.resetsAt)
         let store = LoungeStore(live: false)
-        store.preview(me: me, snapshot: usage, toast: locked ? "429! 황금 칩 +3" : "토큰 환전 +12칩")
+        store.preview(me: me, snapshot: usage, toast: table == "invite-toast" ? "친구 초대 +10,000칩" : locked ? "429! 황금 칩 +3" : "토큰 환전 +12칩")
 
         let content: AnyView
         if let table, ["ticket-ready", "ticket-result", "ticket-429"].contains(table) {
             let amount = table == "ticket-ready" ? nil : table == "ticket-429" ? 429 : 50
             content = AnyView(LuckyDrawView(chips: 120 + (amount ?? 0), number: 1, amount: amount))
+        } else if let table, table.hasPrefix("invite-"), table != "invite-toast" {
+            // invite-<new|prefill|error|invited|paid|pending|closed>
+            let st = String(table.dropFirst("invite-".count))
+            let status: InviteStatus = switch st {
+            case "closed": .init(active: false, code: "9F3A7C21B0D4", status: .paid, invitedCount: 3, earnedReward: 30_000, receivedReward: 10_000)
+            case "invited": .init(active: true, code: "9F3A7C21B0D4", invitedCount: 3, earnedReward: 30_000)
+            case "paid": .init(active: true, code: "9F3A7C21B0D4", status: .paid, receivedReward: 10_000)
+            case "pending": .init(active: true, code: nil, status: .pending)
+            default: .init(active: true, code: "9F3A7C21B0D4")
+            }
+            let fb: CouponFeedback? = st == "error" ? .init(text: "초대 코드를 다시 확인해 주세요") : nil
+            content = AnyView(LoungeView(snapshot: usage, lastScan: .now, chips: store.chips, online: true,
+                                         inviteStatus: status, invitePrefill: st == "prefill" || st == "error" ? "3B7E91A0C4D2" : nil,
+                                         previewInviteFeedback: fb,
+                                         name: "새벽코더", showSettings: true))
         } else if let table, table.hasPrefix("settings") {
             let couponFeedback: CouponFeedback? = switch table {
             case "settings-coupon-success": .init(text: "일반 칩 7,777개를 받았어요", received: true)

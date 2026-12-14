@@ -260,6 +260,57 @@ final class LoungeStore {
         }
     }
 
+    // MARK: - 친구 초대
+
+    private(set) var inviteStatus: InviteStatus?
+
+    func refreshInvite() async {
+        guard me != nil, let fresh = try? await net.inviteStatus() else { return }
+        let old = inviteStatus
+        inviteStatus = fresh
+        if fresh.status != .none { pendingInviteCode = nil }
+        guard let old else { return }
+        // 지급 알림: 내 코드로 받은 칩이 늘었거나, 받은 코드의 칩이 들어왔을 때
+        let earned = fresh.earnedReward - old.earnedReward
+        let received = old.receivedReward == 0 ? fresh.receivedReward : 0
+        if earned > 0 || received > 0 {
+            await refreshMe()
+            showToast("친구 초대 +\((earned + received).formatted(.number))칩")
+        }
+    }
+
+    func redeemInvite(_ raw: String) async -> CouponFeedback {
+        guard let code = InviteText.normalize(raw) else { return .init(text: "초대 코드를 다시 확인해 주세요") }
+        do {
+            let result = try await net.redeemInvite(code: code)
+            update(result.player)
+            let before = inviteStatus?.receivedReward ?? 0
+            inviteStatus = try? await net.inviteStatus()
+            pendingInviteCode = nil
+            if result.status == .paid {
+                let got = max((inviteStatus?.receivedReward ?? 0) - before, 0)
+                return .init(text: "초대 칩 \(got.formatted(.number))개를 받았어요", received: true)
+            }
+            return .init(text: "코드를 접수했어요. 닉네임을 정하면 칩이 들어와요", received: true)
+        } catch LoungeError.server("invite_unavailable") {
+            return .init(text: "지금은 초대 코드를 받을 수 없어요")
+        } catch LoungeError.server("invite_already_used") {
+            return .init(text: "이미 초대 코드를 쓰셨어요")
+        } catch LoungeError.server("self_invite") {
+            return .init(text: "내 코드는 쓸 수 없어요")
+        } catch LoungeError.server("invalid_invite_code") {
+            return .init(text: "초대 코드를 다시 확인해 주세요")
+        } catch {
+            return .init(text: "초대 코드를 확인하지 못했어요. 다시 시도해 주세요")
+        }
+    }
+
+    func copyInviteMessage() {
+        guard let status = inviteStatus, let code = status.code else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(InviteText.message(code: code, reward: status.inviteeReward), forType: .string)
+    }
+
     func refresh() async {
         let scanner = self.scanner
         var s = await Task.detached(priority: .utility) { scanner.scan() }.value
@@ -267,6 +318,7 @@ final class LoungeStore {
         snapshot = s
         lastScan = .now
         await claim()
+        await refreshInvite()
         pushPresence()
         await keepRoster()
         await loadTicket()
@@ -351,6 +403,7 @@ final class LoungeStore {
         do {
             update(try await net.setNickname(name))
             pushPresence()
+            await refreshInvite()
             return nil
         } catch {
             return error.localizedDescription

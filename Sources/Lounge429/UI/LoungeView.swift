@@ -26,6 +26,11 @@ struct LoungeView: View {
     var onRedeemCoupon: ((String, String) async -> CouponFeedback)?
     var previewCoupon: CouponCampaign?
     var previewCouponFeedback: CouponFeedback?
+    var inviteStatus: InviteStatus?
+    var invitePrefill: String?
+    var onCopyInvite: () -> Void = {}
+    var onRedeemInvite: (String) async -> CouponFeedback = { _ in .init(text: "") }
+    var previewInviteFeedback: CouponFeedback?
     /// 지난주 내 순위 (칩 화면). 기록이 없으면 nil
     var lastWeekRank: Int?
     var dailyChipsAvailableAt: Date?
@@ -93,6 +98,7 @@ struct LoungeView: View {
 
     @State private var settingsOpen = false
     @State private var coupon: CouponCampaign?
+    @State private var inviteCopied = false
     @Bindable private var audio = GameAudio.shared
 
     @ViewBuilder var body: some View {
@@ -160,6 +166,10 @@ struct LoungeView: View {
                         }
                     }
                     .task { await onReadTokenBoardVisibility() }
+                }
+                if online, let inviteStatus {
+                    InviteView(status: inviteStatus, prefill: invitePrefill, copied: inviteCopied,
+                               onCopy: { onCopyInvite(); inviteCopied = true }, redeem: onRedeemInvite, previewFeedback: previewInviteFeedback)
                 }
                 if online, let campaign = previewCoupon ?? coupon, let onRedeemCoupon {
                     CouponView(title: campaign.title, linkURL: campaign.linkURL,
