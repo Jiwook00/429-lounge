@@ -653,3 +653,50 @@ public struct WeeklyGameRecord: Decodable, Sendable {
         self.golden = golden
     }
 }
+
+// MARK: - 친구 초대 (서버 계약은 PR #72)
+
+/// `invite_status()` 결과
+public struct InviteStatus: Decodable, Sendable, Equatable {
+    public enum Entry: String, Decodable, Sendable {
+        case none, pending, paid, unavailable
+    }
+
+    /// 지금 코드 입력과 지급이 가능한가
+    public let active: Bool
+    /// 내 고정 코드 (닉네임을 정한 뒤, 이벤트가 켜져 있을 때만)
+    public let code: String?
+    public let inviterReward: Int64
+    public let inviteeReward: Int64
+    public let status: Entry
+    public let invitedCount: Int
+    /// 내 코드로 받은 칩 누계
+    public let earnedReward: Int64
+    /// 받은 코드를 입력해서 받은 칩 (지급 전 0)
+    public let receivedReward: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case active, code, status
+        case inviterReward = "inviter_reward", inviteeReward = "invitee_reward"
+        case invitedCount = "invited_count", earnedReward = "earned_reward"
+        case receivedReward = "received_reward"
+    }
+
+    public init(active: Bool, code: String?, inviterReward: Int64 = 10_000, inviteeReward: Int64 = 10_000,
+                status: Entry = .none, invitedCount: Int = 0, earnedReward: Int64 = 0, receivedReward: Int64 = 0) {
+        self.active = active
+        self.code = code
+        self.inviterReward = inviterReward
+        self.inviteeReward = inviteeReward
+        self.status = status
+        self.invitedCount = invitedCount
+        self.earnedReward = earnedReward
+        self.receivedReward = receivedReward
+    }
+}
+
+/// `redeem_invite` 결과
+public struct InviteRedemption: Decodable, Sendable {
+    public let status: InviteStatus.Entry
+    public let player: Player
+}
