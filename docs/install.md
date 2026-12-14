@@ -14,6 +14,7 @@
 curl -fsSL https://raw.githubusercontent.com/Jiwook00/429-lounge/main/scripts/install.sh | bash
 ```
 
+- **초대 코드를 받았으면** 명령 앞에 환경변수를 붙인다: `curl -fsSL <위 주소> | LOUNGE_INVITE=ABC123 bash`. 코드는 `~/Library/Application Support/429Lounge/invite-code`에 저장되고, 앱이 첫 실행 때 입력칸에 채운다 (자동 수령은 아님). 사용자가 코드를 말하지 않았으면 붙이지 않는다
 - 최신 릴리스를 받아 `/Applications`(쓸 수 없으면 `~/Applications`)에 넣고 실행한다
 - 이미 설치돼 있으면 최신 버전으로 덮어쓴다 (= 업데이트)
 

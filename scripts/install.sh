@@ -3,6 +3,7 @@
 # 사용법: curl -fsSL https://raw.githubusercontent.com/Jiwook00/429-lounge/main/scripts/install.sh | bash
 #   LOUNGE_INSTALL_DIR=<폴더>  설치 위치 지정
 #   LOUNGE_NO_OPEN=1           설치만 하고 실행하지 않음
+#   LOUNGE_INVITE=<초대 코드>  앱이 첫 실행 때 입력칸에 채우도록 코드를 남김
 set -euo pipefail
 
 URL="https://github.com/Jiwook00/429-lounge/releases/latest/download/429-Lounge.zip"
@@ -30,6 +31,18 @@ rm -rf "$APP"
 ditto "$TMP/429 Lounge.app" "$APP"
 # ad-hoc 서명이라 격리 표시가 있으면 Gatekeeper가 막는다
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+
+# 초대 코드는 영문·숫자·-만 받는다 (파일에 적을 뿐 자동 수령은 앱에서 직접)
+if [[ -n "${LOUNGE_INVITE:-}" ]]; then
+    if [[ "$LOUNGE_INVITE" =~ ^[A-Za-z0-9-]{1,24}$ ]]; then
+        SUPPORT="$HOME/Library/Application Support/429Lounge"
+        mkdir -p "$SUPPORT"
+        printf '%s\n' "$LOUNGE_INVITE" > "$SUPPORT/invite-code"
+        echo "✓ 초대 코드를 저장했어요"
+    else
+        echo "초대 코드 형식이 달라 건너뛰었어요 (영문·숫자·-, 24자 이하)" >&2
+    fi
+fi
 
 echo "✓ 설치: $APP"
 if [[ -z "${LOUNGE_NO_OPEN:-}" ]]; then
