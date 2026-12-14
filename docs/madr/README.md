@@ -26,3 +26,4 @@
 | [0023](0023-indian-poker-server.md)              | 인디언 포커 서버: 열린 테이블, 클라이언트 tick으로 도는 11초 타이머와 봇        | accepted |
 | [0024](0024-indian-poker-ante-phase.md)          | 인디언 포커 개편: 직접 내는 앤티 단계, 딜 4초, 차례 20초, 앤티를 안 내면 일어남 | accepted |
 | [0025](0025-indian-poker-table-ante.md)          | 인디언 포커 앤티를 테이블마다 정함 (프리셋 10·20·50·100, 상한 100)              | accepted |
+| [0027](0027-friend-invite.md)                    | 친구 초대: 계정당 코드 입력 한 번, 닉네임 설정 시 두 지갑에 동시 지급           | accepted |

@@ -16,6 +16,7 @@
 | 토큰 환전 | fresh 토큰(입력+출력+캐시 쓰기, 캐시 읽기 제외) 1,000개 = 1칩. 상한 없음. Claude Code + Codex 합산 | 날짜별 "지금까지 지급한 칩"을 저장하고 차액만 지급. 30초마다 보내도 안전 |
 | 오늘의 칩 | 잔액 옆 `오늘의 칩 받기`로 하루(KST) 한 번 +100칩. 누를 때 잔액이 100칩 미만이면 +300칩            | `players.last_daily`                                                     |
 | 쿠폰 보상 | 사용 기간에 설정에서 쿠폰을 입력하면 캠페인에 설정된 일반 칩 지급. 설문은 +7,777칩                 | `coupon_claims`에 캠페인·앱 계정당 1회                                   |
+| 친구 초대 | 이벤트 중 코드 입력과 닉네임 설정을 마치면 양쪽에 일반 칩 지급. 초기값은 각각 10,000칩             | `invite_claims`에 받는 앱 계정당 1회, 자기 코드 금지                     |
 | 황금 칩   | 429에 걸리면 5시간 리밋 3개, 주간 리밋 10개. 도구마다 따로 (ADR-0009)                              | 리밋 한 건(`resets_at`)당 1회                                            |
 
 토큰은 캐시 읽기를 뺀다. 양이 압도적으로 많고(fresh의 10배 안팎) 실제 작업량과 비례하지 않아서.
@@ -32,6 +33,22 @@
 - 새로 지급할 쿠폰은 새 `id`로 행을 추가하고 `title`, `code`, `amount`, `starts_at`, `expires_at`을 설정한다. 시각에는 `+09:00`처럼 시간대를 명시한다. 한 번에 하나의 쿠폰만 열 수 있어 기간이 겹치면 DB가 거절한다.
 - 입력란은 시작 시각부터 마감 직전까지만 표시된다. `expires_at`이 `NULL`이면 비공개다. 설문 쿠폰의 초기값은 `NULL`이다. 앱은 설정을 열 때와 열려 있는 동안 5초마다 확인한다.
 - `link_url`에 HTTPS 설문 URL을 넣으면 활성 쿠폰에 **설문 열기**가 표시된다. `NULL`로 되돌리면 링크 버튼만 숨긴다.
+
+### 친구 초대 운영
+
+관리자 SQL 편집기에서 아래 쿼리를 실행한다. 마이그레이션 직후 이벤트는 꺼져 있고 종료일 기본값은 `NULL`이다.
+
+```sql
+-- 켜기 / 끄기
+update public.invite_event set enabled = true where singleton;
+update public.invite_event set enabled = false where singleton;
+
+-- 다음 지급부터 적용할 보상과 종료 시각
+update public.invite_event set inviter_reward = 10000, invitee_reward = 10000, ends_at = null where singleton;
+```
+
+자동 종료가 필요하면 `ends_at`에 시간대를 포함한 시각을 지정한다. 이벤트가 꺼져 있거나 종료 시각이 지나면 코드 입력과 지급이 멈춘다. 이미 입력한 뒤 이벤트가 꺼졌다면 다시 열렸을 때 상태 조회로 지급을 재개한다. 지급 시점의 보상을 적용하며 이미 받은 칩은 유지된다.
+`invite_claims`에서 `paid_at`이 있는 행은 지급 기록이다. 지급은 게임 결과와 이번 주 큰손 집계에서 제외한다. [ADR-0027](madr/0027-friend-invite.md)
 
 ### Codex
 
