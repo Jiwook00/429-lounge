@@ -8,7 +8,7 @@ public enum InviteText {
     /// 메신저에 그대로 붙여넣는 문구. 안내 페이지 링크, 설치 명령, 코드를 한 번에
     public static func message(code: String, reward: Int64) -> String {
         """
-        429 Lounge: Claude Code 토큰을 칩으로 바꿔 노는 메뉴바 카지노예요.
+        429 Lounge: Claude Code·Codex 토큰을 칩으로 바꿔 노는 메뉴바 카지노예요.
         초대 코드로 들어오면 우리 둘 다 \(reward.formatted(.number.locale(Locale(identifier: "en_US"))))칩을 받아요.
 
         \(guideURL)?code=\(code)
