@@ -170,12 +170,24 @@ figure {
   margin-top: 20px;
   padding: 12px;
 }
+.gameplay {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow: hidden;
+}
+/* iOS WebKit은 video·img의 width/height 속성(712×1040)을 칸 폭보다 먼저 믿어 칸 밖으로 나가므로
+   폭을 칸 기준(min)으로 정하고 비율은 aspect-ratio로 잡는다. */
 .gameplay video,
 .gameplay img {
   display: block;
+  box-sizing: border-box;
+  justify-self: center;
+  width: min(100%, 356px);
   max-width: 100%;
-  width: 356px;
+  min-width: 0;
   height: auto;
+  aspect-ratio: 356 / 520;
+  object-fit: contain;
 }
 
 main {
