@@ -114,8 +114,7 @@ figcaption {
 }
 .reward code {
   display: inline-block;
-  max-width: 12ch;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   color: var(--gold);
   border: 1px dashed var(--gold);
   padding: 4px 8px;

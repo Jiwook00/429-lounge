@@ -3,9 +3,9 @@ const installGuide = `${repository}/docs/install.md`;
 
 export function inviteInstall(search, eventOpen) {
   const codes = new URLSearchParams(search).getAll("code");
-  // install.sh의 허용 범위와 맞추고 셸에 그대로 넣을 수 있는 코드만 사용한다.
+  // 서버가 발급하는 대문자 16진수 12자리 형식만 받는다.
   const code =
-    eventOpen && codes.length === 1 && /^[A-Za-z0-9-]{1,24}$/.test(codes[0])
+    eventOpen && codes.length === 1 && /^[A-F0-9]{12}$/.test(codes[0])
       ? codes[0]
       : null;
   const command = `curl -fsSL ${repository}/scripts/install.sh | ${code ? `LOUNGE_INVITE=${code} ` : ""}bash`;

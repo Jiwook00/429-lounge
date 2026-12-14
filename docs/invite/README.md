@@ -1,6 +1,6 @@
 # 초대 안내 페이지
 
-공유 주소는 `https://jiwook00.github.io/429-lounge/invite/?code=ABC123`이다.
+공유 주소는 `https://jiwook00.github.io/429-lounge/invite/?code=76B04DB12A9F`이다.
 
 저장소 Settings → Pages → Source에서 GitHub Actions를 선택한 뒤 Actions의 **Invite Pages**를 `main`에서 실행한다. 이후 관련 파일이 `main`에 반영되면 자동으로 다시 배포한다. 초대 이벤트 공개는 설치 스크립트(#68)와 앱의 초대 수령(#67)이 배포된 뒤 진행한다.
 

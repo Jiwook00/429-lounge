@@ -3,14 +3,12 @@ on:
   pull_request:
     paths:
       - "docs/invite/**"
-      - "docs/images/pr/ip-lounge-tile.png"
       - "Sources/Lounge429/Resources/Fonts/Galmuri*"
       - ".github/workflows/invite-pages.yml"
   push:
     branches: [main]
     paths:
       - "docs/invite/**"
-      - "docs/images/pr/ip-lounge-tile.png"
       - "Sources/Lounge429/Resources/Fonts/Galmuri*"
       - ".github/workflows/invite-pages.yml"
   workflow_dispatch:
@@ -28,8 +26,7 @@ jobs:
       - name: Stage static files
         run: |
           mkdir -p _site/invite
-          cp docs/invite/{index.html,invite.css,invite.mjs} _site/invite/
-          cp docs/images/pr/ip-lounge-tile.png _site/invite/lobby.png
+          cp docs/invite/{index.html,invite.css,invite.mjs,lobby.png} _site/invite/
           cp Sources/Lounge429/Resources/Fonts/{Galmuri11.ttf,Galmuri11-Bold.ttf,Galmuri-OFL.md} _site/invite/
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'
