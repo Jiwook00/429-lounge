@@ -700,3 +700,51 @@ public struct InviteRedemption: Decodable, Sendable {
     public let status: InviteStatus.Entry
     public let player: Player
 }
+
+/// `client_policy`의 시즌 연출 (크리스마스 등). 테마는 `season == "xmas"`이고 종료 시각 전일 때만 켠다
+public struct SeasonPolicy: Decodable, Sendable, Equatable {
+    public let season: String?
+    public let endsAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case season
+        case endsAt = "season_ends_at"
+    }
+
+    public init(season: String?, endsAt: Date?) {
+        self.season = season
+        self.endsAt = endsAt
+    }
+
+    /// 크리스마스 테마를 보여 줄 때인가. 종료 시각이 없으면 끈다
+    public func xmas(at now: Date) -> Bool {
+        guard season == "xmas", let endsAt else { return false }
+        return now < endsAt
+    }
+}
+
+/// `xmas_gift_status()` 결과. 금액은 서버가 정한다
+public struct XmasGiftStatus: Decodable, Sendable, Equatable {
+    /// 지금 열 수 있는가 (기간 안 + 아직 안 엶)
+    public let available: Bool
+    public let opened: Bool
+    /// 열었으면 받은 칩
+    public let amount: Int64?
+
+    public init(available: Bool, opened: Bool, amount: Int64?) {
+        self.available = available
+        self.opened = opened
+        self.amount = amount
+    }
+}
+
+/// `open_xmas_gift()` 결과: 받은 칩과 지급 뒤 잔액
+public struct XmasGiftOpened: Decodable, Sendable, Equatable {
+    public let amount: Int64
+    public let chips: Int64
+
+    public init(amount: Int64, chips: Int64) {
+        self.amount = amount
+        self.chips = chips
+    }
+}

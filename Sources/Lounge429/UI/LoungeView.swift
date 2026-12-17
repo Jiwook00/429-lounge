@@ -84,11 +84,16 @@ struct LoungeView: View {
     var onLaunchAtLogin: () -> Void = {}
     var onRefresh: () -> Void = {}
     var onQuit: () -> Void = {}
+    /// 크리스마스 선물 상자 (시즌 중, 열 수 있을 때나 방금 열었을 때만)
+    var gift: (Date) -> XmasGiftCard.State? = { _ in nil }
+    var onOpenGift: () -> Void = {}
 
     static let width: CGFloat = 340
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    /// 크리스마스 시즌: 간판 꼬마전구·트리, 패널 뒤로 내리는 눈, 바닥에 쌓인 눈, 선물 상자
+    @Environment(\.xmas) private var xmas
     @State private var renaming = false
     @State private var updating = false
     @AppStorage("viewedUpdateVersion") private var viewedUpdateVersion = ""
@@ -243,6 +248,9 @@ struct LoungeView: View {
                     EventTicker(events: crowd.events, now: context.date, still: reduceMotion)
                 }
                 wallet(now: context.date)
+                if online, name != nil, let state = gift(context.date) {
+                    XmasGiftCard(state: state, now: context.date, onOpen: onOpenGift)
+                }
                 if let lock { vipBanner(lock, now: context.date) }
                 if let toast { toastView(toast) }
                 if let appUpdate, appUpdate.required || updating || showUpdate {
@@ -281,8 +289,17 @@ struct LoungeView: View {
                 footer
             }
             .padding(14)
+            // 쌓인 눈이 바닥 줄 글자에 닿지 않게 시즌엔 아래 여백을 늘린다
+            .padding(.bottom, xmas ? CGFloat(XmasSnowPile.maxHeight - 6) : 0)
             .frame(width: Self.width)
-            .background(Theme.bg)
+            .background {
+                Theme.bg
+                if xmas {
+                    // 패널 뒤로 내려서 숫자·글자를 가리지 않는다
+                    XmasSnowfall(time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate)
+                }
+            }
+            .overlay(alignment: .bottom) { if xmas { XmasSnowPile() } }
         }
         .foregroundStyle(Theme.cream)
     }
@@ -304,10 +321,17 @@ struct LoungeView: View {
                     // 접촉 불량인 마지막 관: 간판 전체 깜빡임 + 혼자 한 번 더
                     neonDigit("9", reduceMotion ? sign : min(sign, Neon.brokenTube(at: t)))
                 }
+                .overlay(alignment: .topLeading) { if xmas { signLights(t, droop: 7, first: 0) } }
                 Text("LOUNGE")
                     .font(Fonts.bold())
                     .foregroundStyle(Theme.cyan)
                     .glow(Theme.cyan)
+                    .overlay(alignment: .topLeading) { if xmas { signLights(t, droop: 6, first: 6) } }
+                if xmas {
+                    PixelView(sprite: Sprites.signTree, scale: 2)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        .accessibilityHidden(true)
+                }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     // 새 버전은 읽을 때까지 발광만 숨 쉬듯 움직인다. 글자는 항상 선명하게 유지한다.
@@ -343,7 +367,17 @@ struct LoungeView: View {
                 // 간판 줄 정렬은 OPEN 기준 (버전 줄은 그 위로 올라간다)
                 .alignmentGuide(.firstTextBaseline) { $0[.lastTextBaseline] }
             }
+            .padding(.top, xmas ? 12 : 0)
             bulbs(offset: chase + 1)
+        }
+    }
+
+    /// 간판 위로 처진 꼬마전구 한 자락. 글자 폭보다 양쪽 4pt 넓게, 글자 위 12pt 여백에 건다
+    private func signLights(_ t: TimeInterval, droop: Int, first: Int) -> some View {
+        GeometryReader { g in
+            XmasLights(time: t, still: reduceMotion, droop: droop, first: first)
+                .frame(width: g.size.width + 8)
+                .offset(x: -4, y: -12)
         }
     }
 
@@ -479,7 +513,7 @@ struct LoungeView: View {
     private var games: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             Button { open(.slot) } label: {
-                GameTile(sprite: Sprites.seven, title: "슬롯", mode: "SOLO", soon: !online, live: online,
+                GameTile(sprite: xmas ? Sprites.santa : Sprites.seven, title: "슬롯", mode: "SOLO", soon: !online, live: online,
                          badge: crowd.slot > 0 ? "\(crowd.slot)명" : nil, label: newLabel(.slot))
             }
             .buttonStyle(.plain)

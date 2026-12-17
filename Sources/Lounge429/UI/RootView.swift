@@ -43,6 +43,7 @@ struct RootView: View {
             }
         }
         .environment(\.weeklyRecordClient, store.net)
+        .environment(\.xmas, store.xmas)
         .background(WindowVisibility { visible in
             store.viewing = visible
             if visible, case .slot(let machine) = screen {
@@ -161,7 +162,9 @@ struct RootView: View {
                     launchAtLogin: store.launchAtLogin,
                     onLaunchAtLogin: { store.toggleLaunchAtLogin() },
                     onRefresh: { Task { await store.refresh() } },
-                    onQuit: { NSApp.terminate(nil) }
+                    onQuit: { NSApp.terminate(nil) },
+                    gift: { store.giftCard(at: $0) },
+                    onOpenGift: { Task { await store.openXmasGift() } }
                 )
             case .roulette(let table):
                 RouletteView(table: table, chips: store.chips, golden: store.golden()) {

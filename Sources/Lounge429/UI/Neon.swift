@@ -40,18 +40,29 @@ struct MarqueeBulbs: View {
     let count: Int
     var offset: Int = 0
     var allOn: Bool = false
+    /// 크리스마스 색: 골드 / 네온 / 꺼짐 / 초록 4칸 반복, 번쩍일 땐 네온·골드·초록
+    var xmas: Bool = false
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(0..<count, id: \.self) { i in
-                let phase = allOn ? 0 : (i + offset) % 3
+                let color = color(i)
                 Rectangle()
-                    .fill(phase == 0 ? Theme.gold : phase == 1 ? Theme.bulbOff : Theme.neon)
+                    .fill(color)
                     .frame(width: 5, height: 5)
-                    .glow(phase == 0 ? Theme.gold : .clear, radius: 2)
+                    .glow(xmas ? (color == Theme.bulbOff ? .clear : color) : (color == Theme.gold ? Theme.gold : .clear), radius: 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func color(_ i: Int) -> Color {
+        if xmas {
+            if allOn { return [Theme.neon, Theme.gold, Theme.green][i % 3] }
+            return [Theme.gold, Theme.neon, Theme.bulbOff, Theme.green][(i + offset) % 4]
+        }
+        let phase = allOn ? 0 : (i + offset) % 3
+        return phase == 0 ? Theme.gold : phase == 1 ? Theme.bulbOff : Theme.neon
     }
 
     /// 주어진 폭에 들어가는 전구 개수

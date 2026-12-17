@@ -37,6 +37,16 @@ enum Snapshot {
         let store = LoungeStore(live: false)
         store.preview(me: me, snapshot: usage, toast: table == "invite-toast" ? "친구 초대 +10,000칩" : locked ? "429! 황금 칩 +3" : "토큰 환전 +12칩")
 
+        // --xmas: 크리스마스 시즌 테마로 그린다. --gift closed|opening|opened: 로비 선물 상자
+        let args = CommandLine.arguments
+        let xmas = args.contains("--xmas")
+        let giftState: XmasGiftCard.State? = switch args.firstIndex(of: "--gift").flatMap({ $0 + 1 < args.count ? args[$0 + 1] : nil }) {
+        case "closed": .closed
+        case "opening": .opening
+        case "opened": .opened(12_240)
+        default: nil
+        }
+
         let content: AnyView
         if let table, ["ticket-ready", "ticket-result", "ticket-429"].contains(table) {
             let amount = table == "ticket-ready" ? nil : table == "ticket-429" ? 429 : 50
@@ -76,7 +86,7 @@ enum Snapshot {
             // README 대표 이미지: 라운지 · 룰렛 · 슬롯을 나란히 (--locked와 같이 쓰면 VIP HOUR)
             content = AnyView(HStack(alignment: .top, spacing: 20) {
                 LoungeView(snapshot: usage, lastScan: .now, chips: store.chips, golden: store.golden(),
-                           toast: store.toast, online: true, name: "새벽코더")
+                           toast: store.toast, online: true, name: "새벽코더", gift: { _ in giftState })
                 RouletteView(table: fakeRoulette(store: store, me: me, mode: "roulette-win"), chips: store.chips,
                              golden: store.golden())
                 SlotView(machine: fakeSlot(store: store, me: me, mode: "slot-jackpot"), chips: store.chips,
@@ -133,7 +143,8 @@ enum Snapshot {
                                          whatsNewNotes: table == "lobby-whatsnew-skip" ? Self.fakeNotes : WhatsNew.notes,
                                          whatsNewSeenOverride: table == "lobby-whatsnew-skip" ? "0.14.0" : whatsNew ? "0.14.1" : nil,
                                          newGamesOverride: table == "lobby-new" ? [WhatsNew.Game.plinko.rawValue] : whatsNew ? [] : nil,
-                                         hideWhatsNew: table == "lobby-new"))
+                                         hideWhatsNew: table == "lobby-new",
+                                         gift: { _ in giftState }))
         } else if let table, table.hasPrefix("wall-") {
             // wall-idle | wall-painted | wall-same | wall-limited | wall-empty: 라운지 벽화 (ADR-0017)
             content = AnyView(PixelWallView(wall: fakeWall(store: store, mode: table)))
@@ -169,8 +180,9 @@ enum Snapshot {
         } else {
             content = AnyView(VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(nsImage: Sprites.menuBarIcon(vip: locked))
-                    Image(nsImage: Sprites.menuBarIcon(vip: locked, busy: true))
+                    Image(nsImage: Sprites.menuBarIcon(vip: locked, xmas: xmas))
+                    Image(nsImage: Sprites.menuBarIcon(vip: locked, busy: true, xmas: xmas))
+                    if xmas { Image(nsImage: Sprites.menuBarIcon(vip: !locked, xmas: true)) }
                     Text("메뉴바 아이콘").font(Fonts.small()).foregroundStyle(.white)
                 }
                 .padding(6)
@@ -183,6 +195,7 @@ enum Snapshot {
         let framed = table == "readme" ? content : AnyView(content.padding(8).background(Color(white: 0.3)))
         let record = WeeklyGameRecord(name: "새벽에커피마시는모카", payout: 429_000, stake: 1_000, golden: 0)
         let renderer = ImageRenderer(content: framed.environment(\.snapshotting, true)
+            .environment(\.xmas, xmas)
             .environment(\.recordPreview, table == "slot-record-empty" ? nil : record)
             .environment(\.recordHelpPreview, table == "slot-record-hover" || table == "lobby-board-tokens-hover"
                          || table == "lobby-board-games-hover"))
@@ -788,6 +801,39 @@ enum Snapshot {
         NSApplication.shared.setActivationPolicy(.prohibited)
         NSApplication.shared.run()
     }
+
+    #if LOUNGE_DEV
+    /// 크리스마스 시즌 + 선물 상자를 설정된 서버로 확인한다 (개발용 빌드에만: 닉네임을 정하고 선물을 연다).
+    /// LOUNGE_E2E_BET=1이면 선물을 열고 받은 금액과 지갑 변화를 찍는다. 두 번째 열기는 거절돼야 한다
+    static func renderXmasLive(to path: String) {
+        Task { @MainActor in
+            let store = LoungeStore(live: false)
+            await store.connect()
+            guard let me = store.me else { print("connect failed"); exit(1) }
+            if !me.named, ProcessInfo.processInfo.environment["LOUNGE_E2E_BET"] != nil {
+                _ = await store.rename("성탄\(String(me.id.uuidString.prefix(4)))")
+            }
+            await store.checkUpdates()
+            print("season \(store.season.map { "\($0.season ?? "nil") until \($0.endsAt.map { "\($0)" } ?? "nil")" } ?? "읽기 실패") xmas \(store.xmas)")
+            await store.refreshXmasGift()
+            print("gift \(store.xmasGift.map { "available \($0.available) opened \($0.opened) amount \($0.amount.map(String.init) ?? "nil")" } ?? "nil")")
+            if ProcessInfo.processInfo.environment["LOUNGE_E2E_BET"] != nil {
+                let before = store.chips
+                await store.openXmasGift()
+                print("open → \(store.giftCard().map { "\($0)" } ?? "상자 없음") chips \(before) → \(store.chips) toast \(store.toast?.text ?? "-")")
+                await store.openXmasGift()
+                print("again → toast \(store.toast?.text ?? "-") gift \(store.xmasGift.map { "available \($0.available) opened \($0.opened)" } ?? "nil")")
+            }
+            let now = Date.now
+            write(AnyView(LoungeView(snapshot: store.snapshot, lastScan: .now, chips: store.chips, online: true,
+                                     name: store.me?.name, gift: { _ in store.giftCard(at: now) })
+                    .environment(\.xmas, store.xmas)), to: path)
+            exit(0)
+        }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.run()
+    }
+    #endif
 
     private static func write(_ content: AnyView, to path: String) {
         let renderer = ImageRenderer(content: content.padding(8).background(Color(white: 0.3)).environment(\.snapshotting, true))

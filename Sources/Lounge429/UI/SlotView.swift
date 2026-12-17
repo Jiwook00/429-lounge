@@ -14,6 +14,10 @@ struct SlotView: View {
     private static let rowHeight: CGFloat = 40
     private static let rowsPerSecond = 12.0
 
+    /// 크리스마스 시즌: 심볼 그림·띠 전구 색·기계 윗변·글리치·당첨 연출만 바뀐다 (확률·배당·서버 그대로)
+    @Environment(\.xmas) private var xmas
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         let now = Date()
         let busy = machine.isSpinning(at: now) || fxActive(at: now)
@@ -58,6 +62,9 @@ struct SlotView: View {
                 if let tier = machine.tier, let r = machine.result, let end = machine.finishAt {
                     WinBurst(tier: tier, amount: r.payout, start: end.addingTimeInterval(0.05),
                              origin: UnitPoint(x: 0.5, y: 0.26))
+                    if xmas {
+                        XmasWinSnow(tier: tier, start: end.addingTimeInterval(0.05), origin: UnitPoint(x: 0.5, y: 0.26))
+                    }
                 }
             }
         }
@@ -121,15 +128,22 @@ struct SlotView: View {
         let strobeOn = party.map { $0 != .win && Neon.strobe(at: secs) == .on } ?? false
         let bulbs = MarqueeBulbs.count(for: 292)
         return VStack(spacing: 8) {
-            MarqueeBulbs(count: bulbs, offset: chase, allOn: strobeOn)
+            MarqueeBulbs(count: bulbs, offset: chase, allOn: strobeOn, xmas: xmas)
             HStack(spacing: 8) {
                 ForEach(0..<3, id: \.self) { i in reel(i, t) }
             }
             .overlay { payline(party, secs) }
-            MarqueeBulbs(count: bulbs, offset: chase + 1, allOn: strobeOn)
+            MarqueeBulbs(count: bulbs, offset: chase + 1, allOn: strobeOn, xmas: xmas)
         }
         .padding(10)
         .pixelBox(fill: Theme.panel, border: party == nil ? Theme.gold : Theme.neon)
+        .overlay(alignment: .top) {
+            // 윗변에 쌓인 눈 + 전선 (릴 위로 내리는 눈은 결과를 가려서 넣지 않는다)
+            if xmas {
+                XmasMachineTop(time: secs, still: reduceMotion)
+                    .offset(y: -XmasMachineTop.capHeight + 2)
+            }
+        }
         .glow(party == nil ? .clear : Theme.neon)
     }
 
@@ -174,17 +188,21 @@ struct SlotView: View {
 
         return VStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { row in
-                PixelView(sprite: symbols[row].sprite, scale: 3)
+                PixelView(sprite: symbols[row].sprite(xmas: xmas), scale: 3)
                     .frame(width: Self.reelWidth, height: rowH)
                     .opacity(row == 2 && !dimmed ? 1 : 0.4)
             }
         }
         .offset(x: jitter, y: offset)
         .frame(width: Self.reelWidth, height: rowH * 3, alignment: .top)
-        .overlay { if glitch { GlitchNoise(seed: i, time: t) } }
+        .overlay {
+            if glitch {
+                if xmas { XmasBlizzard(seed: i, time: t) } else { GlitchNoise(seed: i, time: t) }
+            }
+        }
         .clipped()
         .background(Theme.bg)
-        .overlay(Rectangle().strokeBorder(glitch ? Theme.neon : Theme.line, lineWidth: 2))
+        .overlay(Rectangle().strokeBorder(glitch ? (xmas ? Theme.cyan : Theme.neon) : Theme.line, lineWidth: 2))
     }
 
     // MARK: - 결과 / 배당표 / 버튼
@@ -201,9 +219,12 @@ struct SlotView: View {
 
     private func response(_ t: Date) -> (String, Color, String, Color) {
         if machine.startedAt == nil {
-            return ("GET /slot", Theme.muted, vip ? "체리 2개부터 200 OK" : "429 한 개부터 200 OK", Theme.muted)
+            return ("GET /slot", Theme.muted, vip ? "\(SlotSymbol.cherry.label(xmas: xmas)) 2개부터 200 OK" : "429 한 개부터 200 OK", Theme.muted)
         }
-        if machine.isGlitching(at: t) { return ("500", Theme.neon, "Internal Server Error · 재시도…", Theme.neon) }
+        if machine.isGlitching(at: t) {
+            if xmas { return ("500", Theme.cyan, "Internal Snow Error · 재시도…", Theme.cyan) }
+            return ("500", Theme.neon, "Internal Server Error · 재시도…", Theme.neon)
+        }
         if machine.isSpinning(at: t) { return ("102", Theme.cyan, "Processing…", Theme.muted) }
         guard let r = machine.result else { return (" ", Theme.muted, " ", Theme.muted) }
         let won = "+\(r.payout.formatted(.number))"
@@ -219,11 +240,11 @@ struct SlotView: View {
 
     private func combo(_ r: SlotResult) -> String {
         let s = r.reels.compactMap(SlotSymbol.init(rawValue:))
-        if Set(s).count == 1, let first = s.first { return Array(repeating: first.label, count: 3).joined(separator: " ") }
-        if s.filter({ $0 == .cherry }).count == 2 { return "체리 2개" }
+        if Set(s).count == 1, let first = s.first { return Array(repeating: first.label(xmas: xmas), count: 3).joined(separator: " ") }
+        if s.filter({ $0 == .cherry }).count == 2 { return "\(SlotSymbol.cherry.label(xmas: xmas)) 2개" }
         if s.filter({ $0 == .s429 }).count == 2 { return "429 두 개" }
         if s.contains(.s429) { return "429 한 개" }
-        return s.map(\.label).joined(separator: " ")
+        return s.map { $0.label(xmas: xmas) }.joined(separator: " ")
     }
 
     /// 배당표 3×3. count 0 = 개수 표시 없이 설명만 (기믹 심볼)
@@ -240,7 +261,7 @@ struct SlotView: View {
                         let (symbol, count, pay) = rows[r][c]
                         let jackpot = symbol == .s429 && count == 3
                         HStack(spacing: 3) {
-                            PixelView(sprite: symbol.sprite, scale: 1)
+                            PixelView(sprite: symbol.sprite(xmas: xmas), scale: 1)
                             if count > 0 {
                                 Text("\(count)").font(Fonts.small()).foregroundStyle(Theme.dim)
                             }

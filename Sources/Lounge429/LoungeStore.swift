@@ -49,6 +49,81 @@ final class LoungeStore {
         return AppUpdate.check(current: AppVersion(AppInfo.version), latest: latestRelease, minimum: minVersion)
     }
 
+    // MARK: 시즌 연출 (크리스마스)
+
+    /// 서버 시즌 설정 (`client_policy`). 아직 못 읽었으면 nil → 기본 테마. 읽기에 실패하면 이전 값을 둔다
+    private(set) var season: SeasonPolicy?
+    /// 지금 크리스마스 테마인가. 종료 시각에 맞춰 꺼진다 (30분 주기와 무관)
+    private(set) var xmas = false
+    private var seasonEnd: Task<Void, Never>?
+    /// 크리스마스 선물 상자 (서버가 기간·한 번·금액을 정한다)
+    private(set) var xmasGift: XmasGiftStatus?
+    private(set) var openingGift = false
+    /// 방금 연 선물. 상자 자리에 금액을 잠깐 보여 준다
+    private(set) var giftReveal: (amount: Int64, at: Date)?
+
+    /// 로비 선물 상자 상태. nil이면 상자를 안 그린다
+    func giftCard(at now: Date = .now) -> XmasGiftCard.State? {
+        if let r = giftReveal, now.timeIntervalSince(r.at) < XmasGiftCard.revealSeconds { return .opened(r.amount) }
+        guard xmas, me?.named == true, xmasGift?.available == true else { return nil }
+        return openingGift ? .opening : .closed
+    }
+
+    private func applySeason(_ policy: SeasonPolicy?) {
+        var policy = policy
+        #if LOUNGE_DEV
+        // 개발용: LOUNGE_SEASON=xmas면 서버 값과 관계없이 1시간 켠다
+        if ProcessInfo.processInfo.environment["LOUNGE_SEASON"] == "xmas" {
+            policy = SeasonPolicy(season: "xmas", endsAt: .now.addingTimeInterval(3600))
+        }
+        #endif
+        season = policy
+        xmas = policy?.xmas(at: .now) ?? false
+        seasonEnd?.cancel()
+        if xmas && xmasGift == nil { Task { await refreshXmasGift() } }
+        guard xmas, let end = policy?.endsAt else { return }
+        seasonEnd = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow) + 0.5))
+            guard !Task.isCancelled, let self else { return }
+            self.xmas = self.season?.xmas(at: .now) ?? false
+        }
+    }
+
+    func refreshXmasGift() async {
+        guard xmas, me?.named == true, let status = try? await net.xmasGiftStatus() else { return }
+        xmasGift = status
+    }
+
+    func openXmasGift() async {
+        guard !openingGift else { return }
+        openingGift = true
+        defer { openingGift = false }
+        let started = Date.now
+        do {
+            let opened = try await net.openXmasGift()
+            // 흔들리는 상자를 최소 0.6초는 보여 준다
+            let wait = 0.6 - Date.now.timeIntervalSince(started)
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            xmasGift = XmasGiftStatus(available: false, opened: true, amount: opened.amount)
+            let reveal = (amount: opened.amount, at: Date.now)
+            giftReveal = reveal
+            await refreshMe()
+            Task {
+                try? await Task.sleep(for: .seconds(XmasGiftCard.revealSeconds))
+                if giftReveal?.at == reveal.at { giftReveal = nil }
+            }
+        } catch LoungeError.server("already_opened") {
+            xmasGift = try? await net.xmasGiftStatus()
+        } catch LoungeError.server("not_today") {
+            xmasGift = try? await net.xmasGiftStatus()
+            showToast("선물은 12월 23~25일에 열 수 있어요")
+        } catch LoungeError.server("not_named") {
+            showToast("이름부터 정해 주세요")
+        } catch {
+            showToast("선물을 못 열었어요 · 다시 시도해 주세요")
+        }
+    }
+
     // MARK: 라운지 접속 (ADR-0008)
 
     /// 지금 라운지에 있는 회원 (나 포함)
@@ -147,8 +222,10 @@ final class LoungeStore {
     func checkUpdates() async {
         async let latest = AppInfo.latestRelease()
         async let minimum = try? net.minClientVersion()
+        async let policy = try? net.seasonPolicy()
         if let v = await latest { latestRelease = v }
         if let v = await minimum.flatMap(AppVersion.init) { minVersion = v }
+        if let p = await policy { applySeason(p) } else if season == nil { applySeason(nil) }
     }
 
     var chips: Int { Int(me?.chips ?? 0) }
@@ -319,6 +396,7 @@ final class LoungeStore {
         lastScan = .now
         await claim()
         await refreshInvite()
+        await refreshXmasGift()
         pushPresence()
         await keepRoster()
         await loadTicket()
