@@ -12,7 +12,7 @@ declare
 begin
   assert (select season = 'xmas' and season_ends_at = '2026-12-27 00:00:00+09'
     from public.client_policy);
-  assert (select starts_on = '2026-12-24' and ends_on = starts_on
+  assert (select starts_on = '2026-12-23' and ends_on = '2026-12-25'
     from public.xmas_event where singleton);
 
   insert into auth.users (id) values (uid);
@@ -38,12 +38,14 @@ begin
   end loop;
   assert (select chips = initial_chips from public.players where id = uid);
 
-  update public.xmas_event set starts_on = today, ends_on = today;
+  update public.xmas_event set starts_on = today, ends_on = today + 2;
+  assert public.xmas_gift_status() = jsonb_set(unopened, '{available}', 'true');
+  update public.xmas_event set starts_on = today - 2, ends_on = today;
   set local role authenticated;
   assert public.xmas_gift_status() = jsonb_set(unopened, '{available}', 'true');
   state := public.open_xmas_gift();
   gift_amount := (state->>'amount')::integer;
-  assert gift_amount in (2412, 5000, 12240, 24120);
+  assert gift_amount = 12240;
   assert state = jsonb_build_object('amount', gift_amount, 'chips', initial_chips + gift_amount);
   assert public.xmas_gift_status() =
     jsonb_build_object('available', false, 'opened', true, 'amount', gift_amount);

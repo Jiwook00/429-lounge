@@ -14,8 +14,7 @@ create table public.xmas_event (
 
 -- 지급 구간은 한국 날짜 양끝을 포함한다. cutoff는 0~99 추첨값의 미만 기준 누적 확률이다.
 insert into public.xmas_event (starts_on, ends_on, rewards)
-values ('2026-12-24', '2026-12-24',
-  '[{"amount":2412,"cutoff":50},{"amount":5000,"cutoff":80},{"amount":12240,"cutoff":95},{"amount":24120,"cutoff":100}]');
+values ('2026-12-23', '2026-12-25', '[{"amount":12240,"cutoff":100}]');
 
 create table public.xmas_gifts (
   player_id uuid primary key references public.players(id) on delete cascade,
