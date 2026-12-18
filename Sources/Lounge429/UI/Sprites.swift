@@ -203,7 +203,9 @@ enum Sprites {
     ], palette: base)
 
     /// HTTP 상태 코드 배지: 위아래 테두리 + 3×5 숫자 세 개 (12×12)
-    static func badge(_ code: String, border: Color, digit: Color) -> PixelSprite {
+    /// top: 테두리 위 두 줄 (시즌 장식용, 기본은 빈 줄)
+    static func badge(_ code: String, border: Color, digit: Color,
+                      top: [String] = ["............", "............"]) -> PixelSprite {
         let glyphs: [Character: [String]] = [
             "0": ["XXX", "X.X", "X.X", "X.X", "XXX"],
             "2": ["XXX", "..X", "XXX", "X..", "XXX"],
@@ -216,7 +218,7 @@ enum Sprites {
             "k" + chars.map { (glyphs[$0]?[y] ?? "...").replacingOccurrences(of: "X", with: "D")
                 .replacingOccurrences(of: ".", with: "k") }.joined(separator: "k")
         }
-        let rows = ["............", "............", "BBBBBBBBBBBB", "kkkkkkkkkkkk"]
+        let rows = top + ["BBBBBBBBBBBB", "kkkkkkkkkkkk"]
             + digits + ["kkkkkkkkkkkk", "BBBBBBBBBBBB", "............"]
         return PixelSprite(rows: rows, palette: base.merging(["B": border, "D": digit]) { $1 })
     }
@@ -244,8 +246,9 @@ enum Sprites {
     /// 메뉴바 아이콘: 18×14 슬롯머신. 메뉴바에서 바로 눈에 띄게 컬러로 그린다 (템플릿 아님).
     /// 평소엔 레드 기계에 골드 777, VIP HOUR엔 골드 기계에 네온 429.
     /// busy면 홀짝 테이블에 다른 회원이 있다는 뜻으로 레버 공이 시안으로 켜진다.
-    static func menuBarIcon(vip: Bool = false, busy: Bool = false) -> NSImage {
-        let sprite = slotMachine(vip: vip, busy: busy)
+    /// xmas면 초록 기계 + 산타 모자 (18×16)
+    static func menuBarIcon(vip: Bool = false, busy: Bool = false, xmas: Bool = false) -> NSImage {
+        let sprite = slotMachine(vip: vip, busy: busy, xmas: xmas)
         let image = NSImage(size: NSSize(width: sprite.width, height: sprite.height), flipped: true) { _ in
             for (y, row) in sprite.rows.enumerated() {
                 for (x, ch) in row.enumerated() {
@@ -261,7 +264,7 @@ enum Sprites {
     }
 
     /// 메뉴바·앱 아이콘이 같이 쓰는 18×14 슬롯머신 격자
-    static func slotMachine(vip: Bool = false, busy: Bool = false) -> PixelSprite {
+    static func slotMachine(vip: Bool = false, busy: Bool = false, xmas: Bool = false) -> PixelSprite {
         let seven = ["777", "..7", "..7", ".7.", ".7."]
         let reels = vip
             ? [["7.7", "7.7", "777", "..7", "..7"], ["777", "..7", "777", "7..", "777"], ["777", "7.7", "777", "..7", "777"]]
@@ -278,15 +281,19 @@ enum Sprites {
             rows.append("CW" + reels.map { $0[i].replacingOccurrences(of: ".", with: "W") }.joined(separator: "W") + "WC" + lever)
         }
         rows += ["CWWWWWWWWWWWWWC...", "CCCCCCCCCCCCCCC...", "CDDDDDDDDDDDDDC...", "TTTTTTTTTTTTTTT..."]
+        // 크리스마스: 금색 꼭대기 줄 대신 산타 모자 (H 모자 · P 크림 챙과 방울)
+        if xmas { rows = [".......HHHH.PP....", ".....HHHHHHHPP....", "...PPPPPPPPP......"] + rows.dropFirst() }
 
         let palette: [Character: Color] = [
             "T": vip ? Theme.neon : Theme.gold,
-            "C": vip ? Theme.gold : Theme.neon,
-            "D": vip ? Theme.goldDark : Theme.neonDeep,
+            "C": vip ? Theme.gold : xmas ? Theme.feltLine : Theme.neon,
+            "D": vip ? Theme.goldDark : xmas ? Theme.felt : Theme.neonDeep,
             "W": Theme.outline,
             "7": vip ? Theme.neon : Theme.gold,
             "B": busy ? Theme.cyan : (vip ? Theme.neon : Theme.gold),
             "S": Theme.dim,
+            "H": Theme.neon,
+            "P": Theme.cream,
         ]
         return PixelSprite(rows: rows, palette: palette)
     }

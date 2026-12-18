@@ -137,6 +137,11 @@ public final class LoungeClient: Sendable {
         return row.min_version
     }
 
+    /// 시즌 연출 설정. 서버에 아직 열이 없거나 읽기에 실패하면 throw → 호출하는 쪽에서 기본 테마
+    public func seasonPolicy() async throws -> SeasonPolicy {
+        try await supabase.from("client_policy").select("season, season_ends_at").single().execute().value
+    }
+
     /// 회원 명부: 닉네임을 정한 회원, 최근에 본 순 (ADR-0011)
     public func roster(limit: Int = 100) async throws -> [Regular] {
         try await supabase.from("players").select("id, name, last_seen_at").eq("named", value: true)
@@ -432,6 +437,14 @@ public final class LoungeClient: Sendable {
         } catch {
             throw LoungeError.wrap(error)
         }
+    }
+
+    public func xmasGiftStatus() async throws -> XmasGiftStatus {
+        do { return try await supabase.rpc("xmas_gift_status").execute().value } catch { throw LoungeError.wrap(error) }
+    }
+
+    public func openXmasGift() async throws -> XmasGiftOpened {
+        do { return try await supabase.rpc("open_xmas_gift").execute().value } catch { throw LoungeError.wrap(error) }
     }
 
     public func inviteStatus() async throws -> InviteStatus {

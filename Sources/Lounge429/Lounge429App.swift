@@ -23,6 +23,7 @@ enum Entry {
                 if table == "bj-live" { Snapshot.renderBlackjackLive(to: args[i + 1], seconds: 25) }
                 #if LOUNGE_DEV
                 if table == "ip-live" { Snapshot.renderPokerLive(to: args[i + 1], seconds: 40) }
+                if table == "xmas-live" { Snapshot.renderXmasLive(to: args[i + 1]) }
                 #endif
                 if table == "wall-live" { Snapshot.renderWallLive(to: args[i + 1], seconds: 25) }
                 if table == "plinko-live" { Snapshot.renderPlinkoLive(to: args[i + 1], seconds: 25) }
@@ -46,7 +47,7 @@ struct Lounge429App: App {
             })
         } label: {
             // 다른 회원의 잭팟, 인디언 포커 내 차례(포커 화면을 안 보고 있을 때)면 VIP ↔ 평소로 깜빡인다
-            Image(nsImage: Sprites.menuBarIcon(vip: store.vip != (store.jackpotFlash || store.poker.flash), busy: store.tableBusy))
+            Image(nsImage: Sprites.menuBarIcon(vip: store.vip != (store.jackpotFlash || store.poker.flash), busy: store.tableBusy, xmas: store.xmas))
             Text(store.chips.formatted(.number))
         }
         .menuBarExtraStyle(.window)
