@@ -476,7 +476,14 @@ struct RouletteView: View {
         case .idle, .betting:
             VStack(spacing: 6) {
                 stakeRow(disabled: !canBet(phase))
-                bettingInfo(phase)
+                // 직접 입력 중에는 안내 상자 자리에 입력창 (화면 높이를 그대로 두려고)
+                if table.custom.draft != nil {
+                    StakeEditor(draft: Bindable(table.custom).draft.orEmpty, compact: true,
+                                onCancel: { table.custom.draft = nil },
+                                onConfirm: { table.confirmCustom() })
+                } else {
+                    bettingInfo(phase)
+                }
             }
         case .spinning:
             if table.myBets.isEmpty {
@@ -505,36 +512,48 @@ struct RouletteView: View {
 
     private func stakeRow(disabled: Bool) -> some View {
         let goldenOn = table.useGolden && golden > 0
+        // 황금 칩 버튼까지 한 줄에 들어가도록 좁힌다
+        let narrow = golden > 0
         return HStack(spacing: 6) {
-            Text("칩").font(Fonts.body()).foregroundStyle(Theme.muted)
-            ForEach(RouletteTable.stakes, id: \.self) { s in
-                let selected = !goldenOn && table.stake == s
-                let affordable = Int64(chips) >= s
-                Button { table.stake = s; table.useGolden = false } label: {
-                    Text(s.formatted(.number)).font(Fonts.mono())
-                        .foregroundStyle(selected ? Theme.bg : Theme.cream)
-                        .frame(width: 40, height: 26)
-                        .pixelBox(fill: selected ? Theme.gold : Theme.bg, border: selected ? Theme.gold : Theme.line)
-                }
-                .buttonStyle(.plain)
-                .disabled(!affordable)
-                .opacity(affordable ? 1 : 0.4)
-            }
-            if golden > 0 {
-                Button { table.useGolden.toggle() } label: {
-                    HStack(spacing: 4) {
-                        GridView(grid: RouletteArt.chip(golden: true), scale: 2)
-                        Text("황금 ×\(golden)").font(Fonts.body())
+                Text("칩").font(Fonts.body()).foregroundStyle(Theme.muted)
+                ForEach(RouletteTable.stakes, id: \.self) { s in
+                    let selected = !goldenOn && !table.customSelected && table.stake == s
+                    let affordable = Int64(chips) >= s
+                    Button { table.selectPreset(s) } label: {
+                        Text(s.formatted(.number)).font(Fonts.mono())
+                            .foregroundStyle(selected ? Theme.bg : Theme.cream)
+                            .frame(width: narrow ? 36 : 40, height: 26)
+                            .pixelBox(fill: selected ? Theme.gold : Theme.bg, border: selected ? Theme.gold : Theme.line)
                     }
-                    .foregroundStyle(Theme.gold)
-                    .padding(.horizontal, 6)
-                    .frame(height: 26)
-                    .pixelBox(fill: Theme.goldBg, border: goldenOn ? Theme.gold : Theme.line)
-                    .modifier(GlowIf(on: goldenOn))
+                    .buttonStyle(.plain)
+                    .disabled(!affordable)
+                    .opacity(affordable ? 1 : 0.4)
                 }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 0)
+                SavedStakeButton(value: table.custom.value,
+                                 selected: !goldenOn && table.customSelected,
+                                 editing: table.custom.draft != nil,
+                                 affordable: Int64(chips) >= table.custom.value ?? 0,
+                                 width: narrow ? 82 : 100, height: 26,
+                                 onSelect: { table.selectCustom() },
+                                 onEdit: { table.custom.toggle(current: table.stake) })
+                if golden > 0 {
+                    Button {
+                        table.custom.draft = nil
+                        table.useGolden.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            GridView(grid: RouletteArt.chip(golden: true), scale: 2)
+                            Text("황금 ×\(golden)").font(Fonts.body())
+                        }
+                        .foregroundStyle(Theme.gold)
+                        .padding(.horizontal, 6)
+                        .frame(height: 26)
+                        .pixelBox(fill: Theme.goldBg, border: goldenOn ? Theme.gold : Theme.line)
+                        .modifier(GlowIf(on: goldenOn))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
         }
         .opacity(disabled ? 0.6 : 1)
     }

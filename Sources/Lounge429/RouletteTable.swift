@@ -26,6 +26,10 @@ final class RouletteTable {
     private(set) var betAcceptedAt: Date?
     var stake: Int64 = 10
     var useGolden = false
+    /// 직접 입력해 저장한 금액 (1~1,000칩)
+    let custom: SavedStake
+    /// 저장한 금액을 고른 상태. 빠른 선택과 같은 금액이어도 따로 표시한다
+    private(set) var customSelected = false
 
     /// 서버 시각 - 로컬 시각
     private(set) var skew: TimeInterval = 0
@@ -35,9 +39,29 @@ final class RouletteTable {
     private var nap: Task<Void, Never>?
     private var settledSeen: Int64?
 
-    init(store: LoungeStore, room: String = "LOUNGE") {
+    init(store: LoungeStore, room: String = "LOUNGE", defaults: UserDefaults? = .standard) {
         self.store = store
         self.room = room
+        custom = SavedStake(key: "roulette.customStake", defaults: defaults)
+    }
+
+    func selectPreset(_ amount: Int64) {
+        stake = amount
+        customSelected = false
+        useGolden = false
+        custom.draft = nil
+    }
+
+    func selectCustom() {
+        guard let amount = custom.value else { return }
+        stake = amount
+        customSelected = true
+        useGolden = false
+        custom.draft = nil
+    }
+
+    func confirmCustom() {
+        if custom.confirm() != nil { selectCustom() }
     }
 
     var myID: UUID? { store.me?.id }

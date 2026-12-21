@@ -523,10 +523,9 @@ struct BlackjackView: View {
             }
             HStack(spacing: 6) {
                 ForEach(BlackjackTable.stakes, id: \.self) { s in
-                    // 처음 누른 칩은 그 값으로 고르고, 이어서 누르면 더한다 (상한 200칩)
-                    let selected = !table.betStake.touched && table.stake == s
-                    let affordable = table.betStake.canAdd(s, chips: Int64(chips))
-                    Button { table.betStake.tap(s) } label: {
+                    let selected = !table.customSelected && table.stake == s
+                    let affordable = Int64(chips) >= s
+                    Button { table.selectPreset(s) } label: {
                         Text("\(s)").font(Fonts.mono())
                             .foregroundStyle(selected ? Theme.bg : Theme.cream)
                             .frame(maxWidth: .infinity, minHeight: 24)
@@ -536,24 +535,26 @@ struct BlackjackView: View {
                     .disabled(!affordable || table.busy)
                     .opacity(affordable ? 1 : 0.4)
                 }
-            }
-            if table.betStake.touched {
-                HStack {
-                    Text("칩을 눌러 더해요 · 최대 \(BetStake.maxAmount)").font(Fonts.small()).foregroundStyle(Theme.muted)
-                    Spacer()
-                    Button { table.betStake.reset() } label: {
-                        Text("다시").font(Fonts.small()).foregroundStyle(Theme.cream)
-                    }
-                    .buttonStyle(.plain)
+                SavedStakeButton(value: table.custom.value,
+                                 selected: table.customSelected,
+                                 editing: table.custom.draft != nil,
+                                 affordable: Int64(chips) >= table.custom.value ?? 0,
+                                 width: 96,
+                                 onSelect: { table.selectCustom() },
+                                 onEdit: { table.custom.toggle(current: table.stake) })
                     .disabled(table.busy)
-                }
+            }
+            if table.custom.draft != nil {
+                StakeEditor(draft: Bindable(table.custom).draft.orEmpty,
+                            onCancel: { table.custom.draft = nil },
+                            onConfirm: { table.confirmCustom() })
             }
             HStack(spacing: 6) {
                 Button {
                     table.useGolden = false
                     Task { await table.bet() }
                 } label: {
-                    Text("\(table.stake) 걸기").font(Fonts.bold())
+                    Text("\(table.stake.formatted()) 걸기").font(Fonts.bold())
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .pixelBox(fill: Theme.neon, border: Theme.neonDeep)
                         .glow(Theme.neon)
