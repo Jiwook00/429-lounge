@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="0.22.0"
+VERSION="0.23.0"
 SERVER="local"; DIST=0; OPEN=0; DEV=0
 for arg in "$@"; do
     case "$arg" in
