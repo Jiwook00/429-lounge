@@ -149,7 +149,7 @@ enum Snapshot {
             // wall-idle | wall-painted | wall-same | wall-limited | wall-empty: 라운지 벽화 (ADR-0017)
             content = AnyView(PixelWallView(wall: fakeWall(store: store, mode: table)))
         } else if let table, table.hasPrefix("bj-") {
-            // bj-idle | bj-betting | bj-full | bj-dealing | bj-deal | bj-myturn | bj-turn | bj-dealer | bj-result
+            // bj-idle | bj-betting | bj-input | bj-custom | bj-edit | bj-full | bj-dealing | bj-deal | bj-myturn | bj-turn | bj-dealer | bj-result
             // bj-help: 설명 카드 (뒤는 내 차례 판)
             content = AnyView(BlackjackView(table: fakeBlackjack(store: store, me: me, mode: table == "bj-help" ? "bj-myturn" : table),
                                             chips: store.chips, golden: store.golden(), showHelp: table == "bj-help"))
@@ -160,9 +160,9 @@ enum Snapshot {
             let broke = table == "ip-lobby-broke"
             content = AnyView(IndianPokerView(table: fakePoker(store: store, me: me, mode: table), chips: broke ? 6 : 1_240, showHelp: table == "ip-help"))
         } else if let table, table.hasPrefix("roulette-") {
-            // roulette-idle | -betting | -golden | -alone | -spin | -cut-near | -cut-edge | -cut-land | -closed | -win | -void | -help
+            // roulette-idle | -betting | -golden | -input | -input-bad | -custom | -custom-golden | -alone | -spin | -cut-near | -cut-edge | -cut-land | -closed | -win | -void | -help
             content = AnyView(RouletteView(table: fakeRoulette(store: store, me: me, mode: table == "roulette-help" ? "roulette-betting" : table),
-                                           chips: store.chips, golden: table == "roulette-golden" ? 3 : store.golden(),
+                                           chips: store.chips, golden: table == "roulette-golden" || table == "roulette-custom-golden" ? 3 : store.golden(),
                                            showHelp: table == "roulette-help"))
         } else if let table, table.hasPrefix("plinko") {
             // plinko-idle | -charging | -flying | -win | -big | -max | -pocket | -letters | -777 | -bar | -bonus-enter
@@ -213,7 +213,7 @@ enum Snapshot {
 
     /// 블랙잭 가짜 판: 시안과 같은 판 (린트봇 블랙잭, 나는 11에서 더블, 영희 버스트, 딜러 18)
     static func fakeBlackjack(store: LoungeStore, me: Player, mode: String) -> BlackjackTable {
-        let table = BlackjackTable(store: store)
+        let table = BlackjackTable(store: store, defaults: nil)
         let now = Date()
         let yhID = UUID()
         // 카드: 무늬 × 13 + 숫자 (0 스페이드, 1 하트, 2 다이아, 3 클럽 / 0 = A, 9 = 10, 12 = K)
@@ -245,11 +245,17 @@ enum Snapshot {
         case "bj-betting":
             table.apply(BJState(now: now, round: round(.betting, closed: 7, dealer: []),
                                 seats: [seat(1, "영희", id: yhID, amount: 50, cards: [], state: .waiting)]))
-        case "bj-raise", "bj-raise-max":
-            // 칩을 반복해 눌러 판돈을 늘린 베팅창 (130 / 상한 200)
+        case "bj-input", "bj-custom", "bj-edit":
+            // 직접 입력: 입력창 / 저장한 750칩을 고름 / 저장값을 고치는 중
             table.apply(BJState(now: now, round: round(.betting, closed: 7, dealer: []),
                                 seats: [seat(1, "영희", id: yhID, amount: 50, cards: [], state: .waiting)]))
-            if mode == "bj-raise" { [50, 50, 30].forEach { table.betStake.tap($0) } } else { [100, 100].forEach { table.betStake.tap($0) } }
+            if mode == "bj-input" {
+                table.custom.toggle(current: table.stake)
+            } else {
+                table.custom.draft = "750"
+                table.confirmCustom()
+                if mode == "bj-edit" { table.custom.toggle(current: table.stake); table.custom.draft = "1200" }
+            }
         case "bj-full":
             let names = ["영희", "철수", "민수", "지호"]
             table.apply(BJState(now: now, round: round(.betting, closed: 5, dealer: []),
@@ -509,7 +515,7 @@ enum Snapshot {
 
     /// 미니 룰렛 가짜 판: 시안과 같은 판 (나 7에 50 · 빨강 50, 철수 홀 100, 영희 9 50 · 빨강 50)
     static func fakeRoulette(store: LoungeStore, me: Player, mode: String) -> RouletteTable {
-        let table = RouletteTable(store: store)
+        let table = RouletteTable(store: store, defaults: nil)
         let now = Date()
         let cs = UUID(), yh = UUID()
         func bet(_ id: UUID, _ name: String, _ spot: Roulette.Spot, _ amount: Int64, golden: Bool = false, result: Int? = nil) -> RouletteBet {
@@ -548,6 +554,18 @@ enum Snapshot {
             let e: TimeInterval = mode == "roulette-cut-near" ? 5.0 : mode == "roulette-cut-edge" ? 5.8 : 6.3
             table.apply(RouletteState(now: now, round: round(closesIn: -e, result: 6),
                                       bets: crowd([(.number(6), 10, false), (.red, 50, false)], result: 6), lastResult: 9))
+        case "roulette-input", "roulette-input-bad", "roulette-custom", "roulette-custom-golden":
+            // 직접 입력: 입력창 / 저장한 750칩을 고름 (황금 칩이 있을 때 좁아진 버튼)
+            table.apply(RouletteState(now: now, round: round(closesIn: 8.6), bets: crowd(mine), lastResult: 9))
+            if mode == "roulette-input" {
+                table.custom.toggle(current: table.stake)
+            } else if mode == "roulette-input-bad" {
+                table.custom.toggle(current: table.stake)
+                table.custom.draft = "1200"
+            } else {
+                table.custom.draft = "750"
+                table.confirmCustom()
+            }
         default: // roulette-betting
             table.apply(RouletteState(now: now, round: round(closesIn: 8.6), bets: crowd(mine), lastResult: 9))
         }
@@ -643,10 +661,9 @@ enum Snapshot {
             let table = BlackjackTable(store: store)
             table.enter()
             let play = ProcessInfo.processInfo.environment["LOUNGE_E2E_BET"] != nil
-            // LOUNGE_E2E_STAKE=200: 100칩을 두 번 눌러 상한까지 (서버 `bj_bet` 상한 확인)
-            if ProcessInfo.processInfo.environment["LOUNGE_E2E_STAKE"] == "200" {
-                table.betStake.tap(100)
-                table.betStake.tap(100)
+            // LOUNGE_E2E_STAKE=<칩>: 직접 입력한 금액으로 건다 (서버 `bj_bet` 상한 확인. 저장 금액은 건드리지 않음)
+            if let raw = ProcessInfo.processInfo.environment["LOUNGE_E2E_STAKE"], let amount = Int64(raw) {
+                table.stake = amount
             }
             var last = ""
             for _ in 0..<(seconds * 2) {

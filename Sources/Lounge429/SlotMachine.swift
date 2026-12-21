@@ -1,4 +1,5 @@
 import Foundation
+import LoungeCore
 import LoungeNet
 import Observation
 
@@ -63,7 +64,7 @@ final class SlotMachine {
     }
 
     static let presets: [Int64] = [50, 100, 200]
-    static let stakeRange: ClosedRange<Int64> = 1...1_000
+    static let stakeRange = StakeInput.range
 
     private static let customStakeKey = "slot.customStake"
     private static let presetKey = "slot.preset"
@@ -73,12 +74,7 @@ final class SlotMachine {
     var stake: Int64 { preset ?? customStake ?? Self.presets[0] }
     var customSelected: Bool { preset == nil && customStake != nil }
     var stakeDraft: String?
-    var validDraft: Int64? {
-        guard let draft = stakeDraft?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !draft.isEmpty, draft.utf8.allSatisfy({ (48...57).contains($0) }),
-              let amount = Int64(draft), Self.stakeRange.contains(amount) else { return nil }
-        return amount
-    }
+    var validDraft: Int64? { StakeInput.parse(stakeDraft) }
     var useGolden = false
     /// 최종 릴
     private(set) var reels: [SlotSymbol] = [.seven, .s429, .seven]

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by [ADR-0028](0028-roulette-blackjack-stake-input-1000.md)
 date: 2026-11-28
 ---
 

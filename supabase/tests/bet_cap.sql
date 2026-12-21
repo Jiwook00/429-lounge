@@ -1,5 +1,5 @@
--- 블랙잭 베팅 상한(200)·잔액·더블다운·중복 정산 확인. 로컬 DB 전용, 끝에 rollback이라 흔적이 남지 않는다.
---   docker exec -i supabase_db_429-lounge psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/bj_bet_cap.sql
+-- 블랙잭 베팅 상한(1,000)·잔액·더블다운·중복 정산, 미니 룰렛 한 번 거는 상한(1,000) 확인. 로컬 DB 전용, 끝에 rollback이라 흔적이 남지 않는다.
+--   docker exec -i supabase_db_429-lounge psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/bet_cap.sql
 -- 시간은 트랜잭션 안에서 안 흐르므로 마감 시각을 직접 당겨 bj_tick을 진행시킨다.
 begin;
 
@@ -35,6 +35,14 @@ begin
 exception when others then return sqlerrm;
 end $$;
 
+create function bjt.try_roulette(room text, spot text, amt bigint, g boolean default false) returns text
+language plpgsql as $$
+begin
+  perform public.roulette_bet(room, spot, amt, g);
+  return 'ok';
+exception when others then return sqlerrm;
+end $$;
+
 create function bjt.try_act(room text, a text) returns text
 language plpgsql as $$
 begin
@@ -55,40 +63,40 @@ reset role;
 do $$
 declare u uuid; r text; c bigint;
 begin
-  u := bjt.mk('한도A', 1000);
+  u := bjt.mk('한도A', 5000);
   perform bjt.act_as(u);
   set local role authenticated;
 
   r := bjt.try_bet('TCAP0', 0); perform bjt.chk('0칩 거절', r = 'invalid_amount', r);
   r := bjt.try_bet('TCAP0', -5); perform bjt.chk('음수 거절', r = 'invalid_amount', r);
-  r := bjt.try_bet('TCAP0', 201); perform bjt.chk('201칩 거절', r = 'invalid_amount', r);
+  r := bjt.try_bet('TCAP0', 1001); perform bjt.chk('1001칩 거절', r = 'invalid_amount', r);
   r := bjt.try_bet('TCAP0', 100000); perform bjt.chk('10만칩 거절', r = 'invalid_amount', r);
   reset role;
   select chips into c from players where id = u;
-  perform bjt.chk('거절된 베팅은 칩을 안 깎음', c = 1000, c::text);
+  perform bjt.chk('거절된 베팅은 칩을 안 깎음', c = 5000, c::text);
 
   set local role authenticated;
-  r := bjt.try_bet('TCAP0', 200); perform bjt.chk('200칩 허용', r = 'ok', r);
+  r := bjt.try_bet('TCAP0', 1000); perform bjt.chk('1000칩 허용', r = 'ok', r);
   reset role;
   select chips into c from players where id = u;
-  perform bjt.chk('200칩 차감', c = 800, c::text);
-  perform bjt.chk('좌석 금액 200', (select amount from bj_seats where player_id = u order by round_id desc limit 1) = 200);
+  perform bjt.chk('1000칩 차감', c = 4000, c::text);
+  perform bjt.chk('좌석 금액 1000', (select amount from bj_seats where player_id = u order by round_id desc limit 1) = 1000);
 
   set local role authenticated;
   r := bjt.try_bet('TCAP0', 30); perform bjt.chk('같은 판 두 번 거절', r = 'already_bet', r);
 end $$;
 
--- 기존 기본 베팅(10·30·50·100) 그대로 허용
+-- 기존 기본 베팅(10·30·50·100)과 옛 상한 200, 직접 입력값(1·750) 허용
 reset role;
 do $$
 declare u uuid; amt bigint; r text; c bigint; i int := 0;
 begin
-  foreach amt in array array[10, 30, 50, 100]::bigint[] loop
+  foreach amt in array array[1, 10, 30, 50, 100, 200, 750]::bigint[] loop
     i := i + 1;
     u := bjt.mk('기본' || i, 1000);
     perform bjt.act_as(u);
     set local role authenticated;
-    r := bjt.try_bet('TCAP1', amt);
+    r := bjt.try_bet(case when i <= 4 then 'TCAP1' else 'TCAP4' end, amt); -- 한 테이블 4자리
     reset role;
     select chips into c from players where id = u;
     perform bjt.chk('기본 베팅 ' || amt, r = 'ok' and c = 1000 - amt, r || ' ' || c);
@@ -271,6 +279,33 @@ begin
   select chips into c from players where id = u;
   select payout into p from bj_seats where round_id = rid and player_id = u;
   perform bjt.chk('200칩 블랙잭 550 지급', p = 550 and c = 1350, p || ' ' || c);
+end $$;
+
+-- ============ 5. 미니 룰렛: 한 번 거는 칩 1~1,000 ============
+reset role;
+do $$
+declare u uuid; r text; c bigint; a bigint;
+begin
+  u := bjt.mk('룰렛A', 3000, 1);
+  perform bjt.act_as(u);
+  set local role authenticated;
+  r := bjt.try_roulette('TRCAP', 'red', 0); perform bjt.chk('룰렛 0칩 거절', r = 'invalid_amount', r);
+  r := bjt.try_roulette('TRCAP', 'red', 1001); perform bjt.chk('룰렛 1001칩 거절', r = 'invalid_amount', r);
+  reset role;
+  select chips into c from players where id = u;
+  perform bjt.chk('룰렛 거절은 칩을 안 깎음', c = 3000, c::text);
+
+  set local role authenticated;
+  r := bjt.try_roulette('TRCAP', 'red', 1000); perform bjt.chk('룰렛 1000칩 허용', r = 'ok', r);
+  r := bjt.try_roulette('TRCAP', 'red', 750); perform bjt.chk('같은 칸 750 더 걸기 허용', r = 'ok', r);
+  r := bjt.try_roulette('TRCAP', 'n7', 1); perform bjt.chk('룰렛 1칩 허용', r = 'ok', r);
+  r := bjt.try_roulette('TRCAP', 'odd', 5000, true); perform bjt.chk('룰렛 황금 칩: 금액 인자 무시', r = 'ok', r);
+  reset role;
+  select chips into c from players where id = u;
+  select amount into a from roulette_bets where player_id = u and spot = 'red' and not golden;
+  perform bjt.chk('룰렛 차감 1751, 빨강 합계 1750', c = 3000 - 1751 and a = 1750, c || ' ' || a);
+  perform bjt.chk('룰렛 황금 칩 금액 100',
+    (select amount from roulette_bets where player_id = u and golden) = 100);
 end $$;
 
 reset role;

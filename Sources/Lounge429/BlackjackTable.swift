@@ -14,7 +14,7 @@ final class BlackjackTable {
     static let dealGap: TimeInterval = 0.3
     /// 봇·딜러가 여러 장 칠 때 사이 간격 (서버 연출 시간 0.6초/장과 맞춤)
     static let drawGap: TimeInterval = 0.6
-    static let stakes = BetStake.units
+    static let stakes: [Int64] = [30, 50, 100]
 
     let room: String
     private(set) var state: BJState?
@@ -24,10 +24,13 @@ final class BlackjackTable {
     private(set) var acceptedAction: BJSeat.Action?
     private(set) var actionRequestedAt: Date?
     private(set) var resultReceivedAt: Date?
-    /// 이번 판 베팅액. 칩 단위를 반복해 눌러 늘린다 (상한 `BetStake.maxAmount`)
-    var betStake = BetStake()
-    var stake: Int64 { betStake.amount }
+    /// 이번 판 베팅액. 빠른 선택(30·50·100)이나 직접 입력(1~1,000칩)
+    var stake: Int64 = 30
     var useGolden = false
+    /// 직접 입력해 저장한 금액 (1~1,000칩)
+    let custom: SavedStake
+    /// 저장한 금액을 고른 상태. 빠른 선택과 같은 금액이어도 따로 표시한다
+    private(set) var customSelected = false
 
     /// 서버 시각 - 로컬 시각
     private(set) var skew: TimeInterval = 0
@@ -49,9 +52,27 @@ final class BlackjackTable {
     private var nap: Task<Void, Never>?
     private var settledSeen: Int64?
 
-    init(store: LoungeStore, room: String = "LOUNGE") {
+    init(store: LoungeStore, room: String = "LOUNGE", defaults: UserDefaults? = .standard) {
         self.store = store
         self.room = room
+        custom = SavedStake(key: "bj.customStake", defaults: defaults)
+    }
+
+    func selectPreset(_ amount: Int64) {
+        stake = amount
+        customSelected = false
+        custom.draft = nil
+    }
+
+    func selectCustom() {
+        guard let amount = custom.value else { return }
+        stake = amount
+        customSelected = true
+        custom.draft = nil
+    }
+
+    func confirmCustom() {
+        if custom.confirm() != nil { selectCustom() }
     }
 
     var myID: UUID? { store.me?.id }
