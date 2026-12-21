@@ -12,6 +12,8 @@ enum WhatsNew {
 
     /// 새 버전을 낼 때 여기에 한 줄 더한다 (회원에게 알릴 게 없으면 안 더해도 된다). 카피 톤은 DESIGN.md §11
     static let notes: [ReleaseNote] = [
+        ReleaseNote(version: "0.23.0",
+                    lines: ["미니 룰렛·블랙잭도 금액을 직접 입력할 수 있어요 (최대 1,000칩)"]),
         ReleaseNote(version: "0.22.0",
                     lines: ["크리스마스 라운지: 12월 23~25일에 로비 선물 상자를 한 번 열 수 있어요"]),
         ReleaseNote(version: "0.21.0",
